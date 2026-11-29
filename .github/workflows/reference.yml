@@ -48,6 +48,11 @@ jobs:
         run: command -v rg || brew install ripgrep
       - if: runner.os == 'Linux'
         run: command -v rg || (sudo apt-get update && sudo apt-get install -y ripgrep)
+      # The reference specs compare tempname() and getcwd() spellings. macOS
+      # aliases /var to /private/var; use the same spelling for these fixtures.
+      - name: Use physical temporary directory for the reference fixtures
+        if: runner.os == 'macOS'
+        run: python -c "import os,pathlib; print('TMPDIR=' + str(pathlib.Path(os.environ['TMPDIR']).resolve()))" >> "$GITHUB_ENV"
       - name: Run pinned plugin suite with preseeded Plenary
         working-directory: reference/scoper.nvim
         env:
