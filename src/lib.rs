@@ -379,7 +379,14 @@ impl Matcher {
             self.definition.include.iter().map(String::as_str).collect()
         };
         for entry in entries {
-            let (region, _) = include_parts(entry, &self.root, self.windows);
+            let (region, pattern) = include_parts(entry, &self.root, self.windows);
+            // Protocol v1 searches the parent if normalization cancels the
+            // original wildcard, e.g. */../src. The host supplies its own roots.
+            let region = if pattern.is_none() && path::has_glob(entry) {
+                resolve("..", &region, self.windows)
+            } else {
+                region
+            };
             let root = region.as_str();
             if std::fs::metadata(root).is_ok_and(|m| m.is_dir() || m.is_file()) {
                 if seen.insert(if self.windows {
