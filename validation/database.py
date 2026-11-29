@@ -69,10 +69,19 @@ def exercise(base):
     out = Path(result["directory"]) / name
     assert out.read_bytes()==expected and result["kept"] == 3 and result["total"] == 4
     assert result["source_generation"] == hashlib.sha256(original).hexdigest()
-    out.write_bytes(b"[]")
-    assert call("database.prepare", code=5)["code"] == "cache_corrupt"
-    assert out.read_bytes() == b"[]"
-    out.write_bytes(expected)
+    for damaged in (b"[]", b"?" * len(expected)):
+        out.write_bytes(damaged)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            repaired = list(pool.map(lambda _: prepare(), range(12)))
+        assert all(Path(v["directory"]) / name == out for v in repaired)
+        assert out.read_bytes() == expected and src.read_bytes() == original
+    if os.name != "nt":
+        out.unlink()
+        out.symlink_to(src)
+        assert call("database.prepare", code=5)["code"] == "cache_corrupt"
+        assert out.is_symlink() and src.read_bytes() == original
+        out.unlink()
+        prepare()
     empty = prepare(snapshot=dict(enabled=True,definition=dict(include=["missing"],exclude=[])))
     assert (Path(empty["directory"])/name).read_bytes() == b"[]"
     call("scope.disable")
