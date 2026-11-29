@@ -274,6 +274,26 @@ fn matches_object(path: &Path, hash: &str, size: u64) -> Result<bool> {
     Ok(file.metadata().map_err(ioerr)?.len() == size && digest(&mut file)? == hash)
 }
 
+fn publication_lock(directory: &Path) -> Result<File> {
+    let lock = cached_file(&directory.join(".repair.lock"), true)?;
+    let start = std::time::Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(fs::TryLockError::Error(e)) => return Err(ioerr(e)),
+            Err(fs::TryLockError::WouldBlock) if start.elapsed().as_secs() >= 2 => {
+                return Err((
+                    "cache_busy",
+                    "another process is publishing this database".into(),
+                ));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+}
+
 pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Result<Value> {
     let file = regular(cc)?;
     let started = file.metadata().map_err(ioerr)?;
@@ -326,50 +346,32 @@ pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Res
     let directory = objects.join(&digest_id);
     private_dir(&directory)?;
     let object = directory.join(NAME);
-    match tmp.persist_noclobber(&object) {
-        Ok(_) => {}
-        Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
-            let tmp = e.file;
-            let size = tmp.as_file().metadata().map_err(ioerr)?.len();
+    // On NTFS a rename can conflict with a competing verifier's handle.
+    // Coordinate every publisher before opening the immutable destination.
+    let _lock = publication_lock(&directory)?;
+    current()?;
+    let size = tmp.as_file().metadata().map_err(ioerr)?.len();
+    if object.try_exists().map_err(ioerr)? {
+        if !matches_object(&object, &digest_id, size)? {
+            if same_file::Handle::from_path(&object).map_err(ioerr)? == identity {
+                return Err((
+                    "cache_corrupt",
+                    "cache object aliases compilation source".into(),
+                ));
+            }
+            current()?;
+            tmp.persist(&object)
+                .map_err(|e| ("io_error", format!("replace cache object: {}", e.error)))?;
             if !matches_object(&object, &digest_id, size)? {
-                let lock = cached_file(&directory.join(".repair.lock"), true)?;
-                // A busy or stalled publisher must not hang a synchronous
-                // editor call. Healthy publishers only take this path on damage.
-                let start = std::time::Instant::now();
-                loop {
-                    match lock.try_lock() {
-                        Ok(()) => break,
-                        Err(fs::TryLockError::Error(e)) => return Err(ioerr(e)),
-                        Err(fs::TryLockError::WouldBlock) if start.elapsed().as_secs() >= 2 => {
-                            return Err((
-                                "cache_busy",
-                                "another process is repairing the database".into(),
-                            ));
-                        }
-                        Err(fs::TryLockError::WouldBlock) => {
-                            std::thread::sleep(std::time::Duration::from_millis(5))
-                        }
-                    }
-                }
-                if !matches_object(&object, &digest_id, size)? {
-                    if same_file::Handle::from_path(&object).map_err(ioerr)? == identity {
-                        return Err((
-                            "cache_corrupt",
-                            "cache object aliases compilation source".into(),
-                        ));
-                    }
-                    current()?;
-                    tmp.persist(&object).map_err(|e| ioerr(e.error))?;
-                    if !matches_object(&object, &digest_id, size)? {
-                        return Err((
-                            "cache_corrupt",
-                            "repaired database failed verification".into(),
-                        ));
-                    }
-                }
+                return Err((
+                    "cache_corrupt",
+                    "repaired database failed verification".into(),
+                ));
             }
         }
-        Err(e) => return Err(ioerr(e.error)),
+    } else {
+        tmp.persist_noclobber(&object)
+            .map_err(|e| ("io_error", format!("publish cache object: {}", e.error)))?;
     }
     current()?;
     Ok(
