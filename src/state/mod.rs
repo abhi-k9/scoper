@@ -366,9 +366,34 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
             #[serde(deny_unknown_fields)]
             struct Replace {
                 state: Value,
+                #[serde(default)]
+                editor_fields_only: bool,
             }
-            state = decode::<Replace>(input)?.state;
-            config::validate(&state)?;
+            let replacement = decode::<Replace>(input)?;
+            config::validate(&replacement.state)?;
+            if replacement.editor_fields_only {
+                // The editor's JSON decoder cannot round-trip arbitrary-precision
+                // extension numbers. Copy only the fields its UI actually edits.
+                let edited = replacement.state;
+                state["active"] = edited["active"].clone();
+                state["enabled"] = edited["enabled"].clone();
+                if let Some(db) = edited.get("database_path") {
+                    state["database_path"] = db.clone();
+                } else {
+                    state.as_object_mut().unwrap().remove("database_path");
+                }
+                let scopes = state["scopes"].as_object_mut().unwrap();
+                let next = edited["scopes"].as_object().unwrap();
+                scopes.retain(|name, _| next.contains_key(name));
+                for (name, scope) in next {
+                    let entry = scopes.entry(name.clone()).or_insert_with(|| json!({}));
+                    for field in ["include", "exclude"] {
+                        entry[field] = scope[field].clone();
+                    }
+                }
+            } else {
+                state = replacement.state;
+            }
         }
         "scope.create" | "scope.select" | "scope.delete" => {
             let Named { name } = decode(input)?;

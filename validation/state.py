@@ -68,6 +68,9 @@ with TemporaryDirectory() as tmp:
     lock.rmdir()
     saved = call("state.replace", {"state":overlay}, baseline["version"])
     assert saved["state"] == overlay
+    lossy = dict(overlay, extension={"counter":0})
+    saved = call("state.replace", {"state":lossy, "editor_fields_only":True}, saved["version"])
+    assert saved["state"]["extension"]["counter"] == 10**25
     stamp = path.stat()
     path.write_bytes(path.read_bytes().replace(b"debug", b"other"))
     os.utime(path, ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
