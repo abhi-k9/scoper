@@ -11,6 +11,19 @@ vim.opt.runtimepath:append(plenary)
 vim.opt.runtimepath:append(telescope)
 vim.g.scoper_picker = "telescope"
 
+-- Optional Stage 3a seam. Exercise the existing picker and query lifecycle
+-- with each row checked by the Rust callback. This is test-only wiring.
+local native_compile
+local scope = require("scoper.scope")
+local reference_compile = scope.compile
+if arg[4] then
+  vim.opt.runtimepath:prepend(arg[4])
+  local compile = require("scoper.native").load(assert(arg[5]))
+  native_compile = function(definition, cwd)
+    return compile(cwd, { enabled = true, definition = definition }).matches
+  end
+end
+
 local function exercise()
   vim.fn.mkdir(root .. "/src/generated", "p")
   for i = 1, 1024 do
@@ -26,8 +39,8 @@ local function exercise()
   scoper.add({ "src/**/*.cpp" })
   scoper.exclude({ "generated" })
   scoper.toggle()
-  local samples = {}
-  for run = 1, 25 do
+  local function measure(compile)
+    scope.compile = compile
     local sample = {}
     for _, op in ipairs({ "find", "grep" }) do
       local started = vim.uv.hrtime()
@@ -52,9 +65,16 @@ local function exercise()
       assert(vim.tbl_count(seen) == 512, "incomplete " .. op .. " results")
       require("telescope.actions").close(prompt)
     end
-    samples[run] = sample
+    return sample
   end
-  return samples
+  local reference, candidate = {}, {}
+  for run = 1, 25 do
+    if native_compile and run % 2 == 1 then candidate[run] = measure(native_compile) end
+    reference[run] = measure(reference_compile)
+    if native_compile and run % 2 == 0 then candidate[run] = measure(native_compile) end
+  end
+  if native_compile then return { reference = reference, rust = candidate } end
+  return reference
 end
 
 local ok, result = xpcall(exercise, debug.traceback)

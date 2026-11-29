@@ -1,0 +1,46 @@
+name: Rust matcher and native Neovim module
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  conformance:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cli: scoper
+            library: libscoper_nvim.so
+          - os: macos-latest
+            cli: scoper
+            library: libscoper_nvim.dylib
+          - os: windows-latest
+            cli: scoper.exe
+            library: scoper_nvim.dll
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: abhi-k9/nvim-config
+          ref: f08e94ad5bdea6c0bf70db1ff043f2c440eb9b32
+          path: reference
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        id: staging
+        run: echo "directory=$HOME" >> "$GITHUB_OUTPUT"
+      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7
+        env:
+          TMPDIR: ${{ steps.staging.outputs.directory || runner.temp }}
+        with:
+          neovim: true
+          version: v0.12.6
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: cargo +1.100.1 test --workspace --locked
+      - run: cargo +1.100.1 build --workspace --locked --release
+      - run: >
+          python validation/portable.py target/release/${{ matrix.cli }} reference
+          --library target/release/${{ matrix.library }}
