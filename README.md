@@ -1,5 +1,7 @@
 # Scoper · portable Rust core review
 
+**Stage 3a is underway.** A Rust CLI and opt-in native Neovim matcher now run on Linux. Build instructions, supported operations, measured results and open native-platform gates are in the [Stage 3a report](docs/stage3a.md).
+
 **Stage 1–2 review.** The proposed architecture is a Rust library, a standalone CLI and a small Neovim native matcher linking the same library. Scope and path parity, synchronous editor response times and installation on three operating systems are the first implementation gate. The bundled plugin in nvim-config remains the version to install today. [Working plugin at the reference revision](https://github.com/abhi-k9/nvim-config/tree/f08e94ad5bdea6c0bf70db1ff043f2c440eb9b32/scoper.nvim)
 
 | Review material | Contents |
@@ -21,4 +23,4 @@ The Rust repository was empty at inspection. This review branch retains the prev
 - For 64 arbitrary paths a captured Neovim predicate took 0.57 ms median, one Lua CLI batch took 3.88 ms, and a subprocess per path took 205.28 ms. Proposed editor packaging keeps callbacks synchronous and in-process while streaming and cold CDB work can use the CLI.
 - New validation was run on Linux x86-64. Earlier native CI on this reference supplies historical Windows/macOS evidence. Native Rust performance, Windows/MSVC, macOS packaging, WSL, shared filesystems and migration behavior require implementation and validation before release.
 
-The review requests approval for Stage 3a, the compatibility and packaging spike. Production code and the Neovim configuration are unchanged. The remaining stages have explicit pass/rollback criteria in the implementation plan.
+The approved compatibility and packaging spike is on the stage3/rust-matcher branch. The bundled Neovim configuration remains the operational reference. The remaining stages have explicit pass/rollback criteria in the implementation plan.
