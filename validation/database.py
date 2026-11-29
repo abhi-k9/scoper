@@ -56,6 +56,7 @@ def exercise(base):
     assert Path(call("database.current")["source"]) == release/name
     state = call("database.select", {"path":str(debug)})["state"]
     assert state["active"] == "active" and state["enabled"]
+    assert {Path(p) for p in call("database.list")["matches"]} == {src, release/name}
     for mode in ("native", "disabled"):
         assert prepare(mode=mode)["directory"] is None
     assert Path(prepare(mode="selected")["directory"]) == debug

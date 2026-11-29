@@ -171,7 +171,7 @@ pub(crate) fn operation(
     if op == "database.prepare" && matches!(mode, "disabled" | "native") {
         return Ok(json!({"mode":mode,"kind":mode,"directory":null}));
     }
-    let choice = discover(
+    let mut choice = discover(
         root,
         &settings["compilation_database"],
         state["database_path"].as_str(),
@@ -179,6 +179,23 @@ pub(crate) fn operation(
     if op != "database.prepare" {
         if opts.snapshot.is_some() || opts.mode.is_some() {
             return Err(invalid("selection query takes no options"));
+        }
+        // A saved or configured override resolves without traversing the project.
+        // Listing is explicit and should still offer the other build choices.
+        if op == "database.list" && matches!(choice.reason, "saved" | "configured" | "disabled") {
+            let mut settings = settings["compilation_database"].clone();
+            if let Some(fields) = settings.as_object_mut() {
+                fields.remove("path");
+            }
+            let alternatives = discover(root, &settings, None)?;
+            let mut identities = HashSet::new();
+            let mut listed = Vec::new();
+            for path in choice.matches.into_iter().chain(alternatives.matches) {
+                if identities.insert(fs::canonicalize(&path).map_err(ioerr)?) {
+                    listed.push(path);
+                }
+            }
+            choice.matches = listed;
         }
         return Ok(
             json!({"selection":choice.reason,"source":choice.path,"matches":choice.matches,"saved":state["database_path"],"mode":mode}),
