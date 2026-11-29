@@ -57,7 +57,12 @@ fn private_dir(path: &Path) -> Result<()> {
         use std::os::unix::fs::DirBuilderExt;
         dirs.mode(0o700);
     }
-    dirs.create(path).map_err(ioerr)?;
+    dirs.create(path).map_err(|e| {
+        (
+            "io_error",
+            format!("cannot create filter cache at {}: {e}", path.display()),
+        )
+    })?;
     let meta = fs::symlink_metadata(path).map_err(ioerr)?;
     if !meta.is_dir() || redirected(&meta) {
         return Err(("io_error", "expected a private cache directory".into()));
@@ -328,7 +333,24 @@ pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Res
             let size = tmp.as_file().metadata().map_err(ioerr)?.len();
             if !matches_object(&object, &digest_id, size)? {
                 let lock = cached_file(&directory.join(".repair.lock"), true)?;
-                lock.lock().map_err(ioerr)?;
+                // A busy or stalled publisher must not hang a synchronous
+                // editor call. Healthy publishers only take this path on damage.
+                let start = std::time::Instant::now();
+                loop {
+                    match lock.try_lock() {
+                        Ok(()) => break,
+                        Err(fs::TryLockError::Error(e)) => return Err(ioerr(e)),
+                        Err(fs::TryLockError::WouldBlock) if start.elapsed().as_secs() >= 2 => {
+                            return Err((
+                                "cache_busy",
+                                "another process is repairing the database".into(),
+                            ));
+                        }
+                        Err(fs::TryLockError::WouldBlock) => {
+                            std::thread::sleep(std::time::Duration::from_millis(5))
+                        }
+                    }
+                }
                 if !matches_object(&object, &digest_id, size)? {
                     if same_file::Handle::from_path(&object).map_err(ioerr)? == identity {
                         return Err((

@@ -1,5 +1,7 @@
 # Scoper · portable Rust core review
 
+**Stage 6 review adds guarded state and database recovery and matched offline editor artifacts.** Rust is opt-in. [Recovery and validation report](docs/stage6.md)
+
 **Stage 4 adds the standalone terminal CLI.** Run `scoper scope list`, `scoper files --null` or `scoper grep -e Surface`. Platform CI produces native offline CLI archives with completions and checksums. [CLI guide](docs/cli.md)
 
 **Stage 3c adds compilation database preparation.** Select a build, filter its database with the active scope, or enable the Rust cold worker in Neovim. [Usage and benchmark results](docs/stage3c.md)
