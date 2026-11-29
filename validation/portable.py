@@ -62,6 +62,23 @@ def exercise(executable, reference, nvim, library):
                   for _ in range(40)]
         cases.extend([([str(outside), str(outside / "sub")], ["sub/generated"], True),
                       ([str(outside / "sub"), str(outside)], ["sub/generated"], True)])
+        if os.name == "nt":
+            # Windows volumes can disable 8.3 generation. When the API returns
+            # a distinct short spelling, include a genuinely aliased missing path.
+            import ctypes
+            directory = root / "Long directory é"
+            directory.mkdir()
+            get_short = ctypes.windll.kernel32.GetShortPathNameW
+            get_short.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            get_short.restype = ctypes.c_uint32
+            length = get_short(str(directory), None, 0)
+            if length:
+                buf = ctypes.create_unicode_buffer(length)
+                written = get_short(str(directory), buf, length)
+                if 0 < written < length:
+                    paths.append(str(Path(buf.value) / "future.cpp"))
+                    cases.append(([str(directory)], [], True))
+                    print("distinct native short spelling:", str(directory).lower() != buf.value.lower())
         requests = []
         for include, exclude, enabled in cases:
             snapshot = dict(enabled=enabled, definition=dict(include=include, exclude=exclude))

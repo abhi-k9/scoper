@@ -44,3 +44,17 @@ jobs:
       - run: >
           python validation/portable.py target/release/${{ matrix.cli }} reference
           --library target/release/${{ matrix.library }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nvim-lua/plenary.nvim
+          ref: 74b06c6c75e4eeb3108ec01852001636d85a932b
+          path: plenary
+          persist-credentials: false
+      - name: Pinned Neovim specs with Rust callbacks
+        shell: bash
+        run: |
+          for spec in commands picker_query state_contract; do
+            nvim --headless --noplugin -i NONE -u NONE -l validation/native_spec.lua \
+              "$GITHUB_WORKSPACE/reference/scoper.nvim" "$GITHUB_WORKSPACE/plenary" \
+              "$GITHUB_WORKSPACE/adapters/neovim" "$GITHUB_WORKSPACE/target/release/${{ matrix.library }}" "$spec"
+          done
