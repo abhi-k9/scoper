@@ -1,0 +1,317 @@
+//! Opt-in state transactions and explicit legacy-store cutover.
+mod config;
+mod storage;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
+use storage::{Lock, read, write};
+type Error = (&'static str, String);
+type Result<T> = std::result::Result<T, Error>;
+const STATE_LIMIT: u64 = 16 << 20;
+fn invalid(s: &str) -> Error {
+    ("invalid_input", s.into())
+}
+fn conflict(s: &str) -> Error {
+    ("state_conflict", s.into())
+}
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn dir(key: &str) -> Result<Option<PathBuf>> {
+    let Some(value) = env::var_os(key) else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(value);
+    if path.to_str().is_none() || !path.is_absolute() {
+        return Err(invalid(&format!("{key} must be absolute")));
+    }
+    Ok(Some(path))
+}
+fn portable() -> Result<PathBuf> {
+    if let Some(path) = dir("SCOPER_STATE_DIR")? {
+        return Ok(path);
+    }
+    let path = if cfg!(windows) {
+        dir("LOCALAPPDATA")?.map(|p| p.join("Scoper/state"))
+    } else if cfg!(target_os = "macos") {
+        dir("HOME")?.map(|p| p.join("Library/Application Support/Scoper/state"))
+    } else {
+        dir("XDG_STATE_HOME")?
+            .map(|p| p.join("scoper"))
+            .or(dir("HOME")?.map(|p| p.join(".local/state/scoper")))
+    };
+    path.ok_or(invalid("set SCOPER_STATE_DIR to an absolute directory"))
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Marker {
+    active: bool,
+    legacy: PathBuf,
+    digest: String,
+    generation: String,
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Named {
+    name: String,
+}
+fn decode<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
+    serde_json::from_value(v).map_err(|e| invalid(&e.to_string()))
+}
+pub const OPERATIONS: &[&str] = &[
+    "project.info",
+    "state.read",
+    "state.replace",
+    "state.plan",
+    "state.migrate",
+    "state.rollback",
+    "scope.create",
+    "scope.select",
+    "scope.delete",
+    "scope.enable",
+    "scope.disable",
+    "scope.toggle",
+];
+
+pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Result<Value> {
+    crate::validate_path(root).map_err(|s| invalid(&s))?;
+    let cwd = env::current_dir().map_err(storage::io)?;
+    let root = crate::path::resolve(
+        root,
+        &crate::path::normalize(
+            cwd.to_str().ok_or(invalid("cwd must be UTF-8"))?,
+            cfg!(windows),
+        ),
+        cfg!(windows),
+    );
+    let key = crate::path::Aliases::default().key(root.clone(), cfg!(windows));
+    let name = format!("{}.json", &hash(key.as_bytes())[..16]);
+    let target = portable()?.join(&name);
+    let legacy_dir = dir("SCOPER_LEGACY_DIR")?;
+    let legacy = legacy_dir.as_ref().map(|p| p.join(&name));
+    if legacy.as_ref() == Some(&target) {
+        return Err(invalid("portable and legacy directories must be distinct"));
+    }
+    let marker_path = target.with_added_extension("migration");
+    let migration = matches!(op, "state.plan" | "state.migrate" | "state.rollback");
+    let mutating = !matches!(op, "state.plan" | "state.read" | "project.info");
+    // All portable clients lock the destination first, then the legacy writer's lock.
+    let _portable_lock = if mutating {
+        Some(Lock::acquire(&target)?)
+    } else {
+        None
+    };
+    let _legacy_lock = if mutating {
+        legacy.as_deref().map(Lock::acquire).transpose()?
+    } else {
+        None
+    };
+    let marker_bytes = read(&marker_path, 1 << 20)?;
+    let marker: Option<Marker> = marker_bytes
+        .as_deref()
+        .map(serde_json::from_slice)
+        .transpose()
+        .map_err(|_| conflict("invalid migration marker"))?;
+    let active = marker.as_ref().is_some_and(|m| m.active);
+    if let Some(m) = &marker
+        && legacy.as_ref().is_some_and(|p| p != &m.legacy)
+    {
+        return Err(conflict("legacy store differs from migration marker"));
+    }
+    if marker.is_some() && !active && legacy.is_none() {
+        return Err(conflict(
+            "rollback requires the configured legacy directory",
+        ));
+    }
+    let mut source_path = legacy.clone().unwrap_or_else(|| target.clone());
+    let mut source = None;
+    if let Some(dir) = legacy_dir.as_ref() {
+        source = read(&source_path, STATE_LIMIT)?;
+        let historical = dir.join(format!("{}.json", &hash(root.as_bytes())[..16]));
+        if historical != source_path
+            && let Some(old) = read(&historical, STATE_LIMIT)?
+        {
+            if source.is_some() {
+                return Err(conflict(
+                    "both legacy hash spellings exist; reconcile before writing",
+                ));
+            }
+            source_path = historical;
+            source = Some(old);
+        }
+    }
+    let target_bytes = read(&target, STATE_LIMIT)?;
+    if migration && legacy.is_none() {
+        return Err(invalid("migration requires SCOPER_LEGACY_DIR"));
+    }
+    if !active && legacy.is_some() && target_bytes.is_some() && !migration && marker.is_none() {
+        return Err(conflict(
+            "portable state already exists; inspect migration plan",
+        ));
+    }
+    let (file, bytes) = if active || legacy.is_none() {
+        (&target, &target_bytes)
+    } else {
+        (&source_path, &source)
+    };
+    if active && target_bytes.is_none() {
+        return Err(conflict("active migration target is missing"));
+    }
+    let project = read(&Path::new(&root).join(".scoper.json"), 1 << 20)?;
+    let (fresh, excludes) = config::seed(project.as_deref())?;
+    if op == "project.info" {
+        decode::<Empty>(input)?;
+        let config: Value = match &project {
+            Some(bytes) => serde_json::from_slice(bytes).map_err(|e| invalid(&e.to_string()))?,
+            None => json!({}),
+        };
+        return Ok(
+            json!({"project_root":root,"config":config,"state_path":file,"migration_active":active}),
+        );
+    }
+    let mut state = match bytes {
+        Some(b) => serde_json::from_slice(b).map_err(|e| ("corrupt_state", e.to_string()))?,
+        None => fresh,
+    };
+    config::validate(&state)?;
+    let version = |bytes: Option<&[u8]>| {
+        hash(
+            &serde_json::to_vec(&(
+                key.as_str(),
+                file,
+                bytes.map(hash),
+                marker_bytes.as_deref().map(hash),
+                project.as_deref().map(hash),
+            ))
+            .unwrap(),
+        )
+    };
+    let token = version(bytes.as_deref());
+    if expected.is_some_and(|v| v != token) {
+        return Err(conflict(
+            "state changed; retain overlay and reload before retrying",
+        ));
+    }
+    if migration {
+        decode::<Empty>(input)?;
+        let src = source
+            .as_deref()
+            .ok_or(("missing_source", "legacy store is absent".into()))?;
+        let digest = hash(src);
+        let identical = target_bytes.as_deref() == Some(src);
+        let can_import = target_bytes.is_none() || identical;
+        if op == "state.plan" {
+            return Ok(
+                json!({"source":source_path,"target":target,"active":active,"can_import":can_import,"version":token}),
+            );
+        }
+        if op == "state.rollback" && !active {
+            return Ok(json!({"active":false}));
+        }
+        if active {
+            if marker.as_ref().unwrap().digest != digest {
+                return Err(conflict("legacy backup changed"));
+            }
+            if op == "state.migrate" {
+                return Ok(json!({"active":true}));
+            }
+            if !identical {
+                return Err(conflict(
+                    "destination edited; export and reconcile before rollback",
+                ));
+            }
+        } else {
+            if !can_import {
+                return Err(conflict("divergent migration destination"));
+            }
+            if !identical {
+                write(&target, src)?;
+            }
+            if read(&target, STATE_LIMIT)?.as_deref() != Some(src) {
+                return Err(conflict("migration verification failed"));
+            }
+        }
+        let marker = Marker {
+            active: op == "state.migrate",
+            legacy: legacy.unwrap(),
+            digest,
+            generation: hash(format!("{:?}-{token}", std::time::SystemTime::now()).as_bytes()),
+        };
+        write(&marker_path, &serde_json::to_vec(&marker).unwrap())?;
+        return Ok(json!({"active":marker.active}));
+    }
+    match op {
+        "state.replace" => {
+            if expected.is_none() {
+                return Err(invalid("state.replace requires if_version"));
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Replace {
+                state: Value,
+            }
+            state = decode::<Replace>(input)?.state;
+            config::validate(&state)?;
+        }
+        "scope.create" | "scope.select" | "scope.delete" => {
+            let Named { name } = decode(input)?;
+            if !config::valid_name(&name) {
+                return Err(invalid("invalid scope name"));
+            }
+            let scopes = state["scopes"].as_object_mut().unwrap();
+            if op == "scope.create" {
+                if scopes.contains_key(&name) {
+                    return Err(invalid("scope already exists"));
+                }
+                scopes.insert(name.clone(), json!({"include":[],"exclude":excludes}));
+            } else if !scopes.contains_key(&name) {
+                return Err(invalid("missing scope"));
+            }
+            if op == "scope.delete" {
+                if scopes.len() == 1 {
+                    return Err(invalid("cannot delete last scope"));
+                }
+                scopes.remove(&name);
+                let fallback = if scopes.contains_key("default") {
+                    "default"
+                } else {
+                    scopes.keys().next().unwrap()
+                }
+                .to_owned();
+                if state["active"] == name {
+                    state["active"] = json!(fallback);
+                }
+            } else {
+                state["active"] = json!(name);
+            }
+        }
+        "scope.enable" | "scope.disable" | "scope.toggle" => {
+            decode::<Empty>(input)?;
+            if op == "scope.toggle" && expected.is_none() {
+                return Err(invalid("toggle requires if_version"));
+            }
+            state["enabled"] =
+                json!(op == "scope.enable" || op == "scope.toggle" && state["enabled"] == false);
+        }
+        "state.read" => {
+            decode::<Empty>(input)?;
+            return Ok(json!({"project_root":root,"path":file,"state":state,"version":token}));
+        }
+        _ => return Err(("unsupported_operation", "unknown state operation".into())),
+    }
+    state["schema_version"] = json!(1);
+    let mut encoded = serde_json::to_vec(&state).unwrap();
+    encoded.push(b'\n');
+    if encoded.len() as u64 > STATE_LIMIT {
+        return Err(invalid("state exceeds size limit"));
+    }
+    write(file, &encoded)?;
+    Ok(json!({"state":state,"version":version(Some(&encoded)),"persisted":true}))
+}

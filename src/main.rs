@@ -12,7 +12,8 @@ struct Request {
     id: Option<String>,
     project_root: String,
     op: String,
-    input: Input,
+    input: Value,
+    if_version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -27,11 +28,22 @@ fn api(req: Request) -> Result<Value, (&'static str, String)> {
         return Err(("unsupported_protocol", "expected protocol 1".into()));
     }
     let invalid = |s| ("invalid_input", s);
-    let matcher = Matcher::compile(&req.project_root, req.input.snapshot).map_err(invalid)?;
+    if scoper::state::OPERATIONS.contains(&req.op.as_str()) {
+        return scoper::state::execute(
+            &req.project_root,
+            &req.op,
+            req.input,
+            req.if_version.as_deref(),
+        );
+    }
+    if req.if_version.is_some() {
+        return Err(invalid("matcher operations take no if_version".into()));
+    }
+    let input: Input = serde_json::from_value(req.input).map_err(|e| invalid(e.to_string()))?;
+    let matcher = Matcher::compile(&req.project_root, input.snapshot).map_err(invalid)?;
     match req.op.as_str() {
         "scope.match" | "scope.excluded_directory" => {
-            let paths = req
-                .input
+            let paths = input
                 .paths
                 .ok_or_else(|| invalid("paths must be an array".into()))?;
             let mut matches = Vec::with_capacity(paths.len());
@@ -45,7 +57,7 @@ fn api(req: Request) -> Result<Value, (&'static str, String)> {
             }
             Ok(json!({ "matches": matches }))
         }
-        "scope.query" if req.input.paths.is_none() => Ok(json!(matcher.query())),
+        "scope.query" if input.paths.is_none() => Ok(json!(matcher.query())),
         "scope.query" => Err(invalid("scope.query takes no paths".into())),
         _ => Err(("unsupported_operation", "unknown operation".into())),
     }
@@ -61,7 +73,7 @@ fn response(args: &[String]) -> (Value, u8) {
     if args == ["version", "--json"] {
         return (
             json!({"protocol":1,"ok":true,"result":{"version":env!("CARGO_PKG_VERSION"),"protocols":[1],
-            "capabilities":["scope.match","scope.query","scope.excluded_directory"]}}),
+            "capabilities":(["scope.match","scope.query","scope.excluded_directory"].into_iter().chain(scoper::state::OPERATIONS.iter().copied()).collect::<Vec<_>>())}}),
             0,
         );
     }
@@ -98,7 +110,16 @@ fn response(args: &[String]) -> (Value, u8) {
     let id = req.id.clone();
     let (mut reply, status) = match api(req) {
         Ok(result) => (json!({"protocol":1,"ok":true,"result":result}), 0),
-        Err((code, message)) => fail(code, message),
+        Err((code, message)) => {
+            let (reply, _) = fail(code, message);
+            let status = match code {
+                "state_conflict" | "state_busy" => 3,
+                "unsupported_schema" | "missing_source" => 4,
+                "io_error" | "corrupt_state" => 5,
+                _ => 2,
+            };
+            (reply, status)
+        }
     };
     if let Some(id) = id {
         reply["id"] = Value::String(id);
