@@ -22,4 +22,16 @@ started = vim.uv.hrtime()
 local warm, _, changed = pipeline.write_filtered_compile_commands()
 local elapsed = (vim.uv.hrtime() - started) / 1e6
 assert(warm == output and not changed)
+if adapter then
+  -- The upstream warm probe must discard an untrusted digest before opening
+  -- a path. A new cold worker verifies and reuses the immutable object.
+  local manifest = vim.fs.dirname(vim.fs.dirname(output)) .. "/.scoper-meta.json"
+  local meta = vim.json.decode(table.concat(vim.fn.readfile(manifest), "\n"))
+  meta.digest = "../bad"
+  assert(vim.fn.writefile({vim.json.encode(meta)}, manifest) == 0)
+  done = false
+  pipeline._filter_async(function(dir, info) warm, detail, done = dir, info, true end, {no_sync = true})
+  assert(vim.wait(60000, function() return done end, 1))
+  assert(warm == output, detail)
+end
 io.write(vim.json.encode({cold_ms=cold, warm_ms=elapsed, output=output}), "\n")

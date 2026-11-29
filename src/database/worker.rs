@@ -225,7 +225,14 @@ pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Res
     let started = file.metadata().map_err(ioerr)?;
     let identity = same_file::Handle::from_file(file.try_clone().map_err(ioerr)?).map_err(ioerr)?;
     let current = || -> Result<()> {
-        let now = fs::metadata(cc).map_err(ioerr)?;
+        let source_error = |e: io::Error| {
+            if e.kind() == io::ErrorKind::NotFound {
+                changed()
+            } else {
+                ioerr(e)
+            }
+        };
+        let now = fs::metadata(cc).map_err(source_error)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -235,7 +242,7 @@ pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Res
         }
         if now.len() != started.len()
             || now.modified().map_err(ioerr)? != started.modified().map_err(ioerr)?
-            || same_file::Handle::from_path(cc).map_err(ioerr)? != identity
+            || same_file::Handle::from_path(cc).map_err(source_error)? != identity
         {
             return Err(changed());
         }

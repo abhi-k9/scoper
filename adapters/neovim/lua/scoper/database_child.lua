@@ -21,6 +21,7 @@ local function run()
   if not current() then return stale end
   if reply.error then return { info = reply.error, reason = "worker_failed" } end
   local r = reply.result
+  r.directory = require("scoper.path").normalize(r.directory)
   local stamp = cdb.stamp(r.directory .. "/compile_commands.json")
   if not stamp then return { info = "prepared database is unavailable" } end
   -- The pinned plugin reads this advisory hint on its synchronous warm path.

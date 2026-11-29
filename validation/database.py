@@ -107,6 +107,11 @@ def exercise(base):
             if action=="replace":
                 replacement=base/"replacement"
                 replacement.write_bytes(b"[]")
+                if os.name == "nt":
+                    # MoveFileEx cannot replace an open destination on NTFS.
+                    # Build tools can rename the live file aside and install
+                    # the next generation while the reader holds its handle.
+                    alternate.rename(base/"old-generation")
                 os.replace(replacement,alternate)
                 assert proc.wait(45)==3,proc.stderr.read()
                 assert json.load(proc.stdout)["error"]["code"]=="stale_source"
