@@ -41,14 +41,20 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal
       - run: cargo +1.100.1 test --workspace --locked
       - run: cargo +1.100.1 build --workspace --locked --release
-      - name: Package native offline CLI
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: abhi-k9/nvim-config
+          ref: ee2ff8503890bb6431edef6aff05fb7e2a2006ed
+          path: stage5-host
+          persist-credentials: false
+      - name: Package matched offline CLI and Neovim library
         env:
           RUSTUP_TOOLCHAIN: 1.100.1
         run: |
           cargo +1.100.1 fetch --locked
-          python packaging/archive.py target/release/${{ matrix.cli }} dist
-      - name: Exercise extracted CLI with an empty PATH
-        run: python validation/archive.py dist
+          python packaging/archive.py target/release/${{ matrix.cli }} dist --library target/release/${{ matrix.library }}
+      - name: Exercise extracted CLI and paired Neovim installation
+        run: python validation/archive.py dist stage5-host
       - name: Check native shell quoting
         if: runner.os == 'Windows'
         shell: pwsh

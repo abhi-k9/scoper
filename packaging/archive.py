@@ -17,7 +17,7 @@ def output(*argv):
     return subprocess.check_output(argv, cwd=ROOT)
 
 
-def package(binary, destination):
+def package(binary, destination, library=None):
     info = json.loads(output(binary, "version", "--json"))["result"]
     host = next(s.split(": ", 1)[1] for s in output("rustc", "-vV").decode().splitlines()
                 if s.startswith("host: "))
@@ -31,6 +31,17 @@ def package(binary, destination):
         folder.mkdir()
         shutil.copy2(binary, folder / binary.name)
         shutil.copy2(ROOT / "docs" / "cli.md", folder / "README.md")
+        if library:
+            shutil.copy2(library, folder / library.name)
+            manifest = {
+                "format": 1, "target": host, "protocol": 1, "matcher_abi": 1,
+                "checkout": output("git", "rev-parse", "HEAD").decode().strip(),
+                "cli": binary.name, "library": library.name,
+                "sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                           for p in (binary, library)},
+            }
+            (folder / "native.json").write_text(json.dumps(manifest, indent=2) + "\n",
+                                                encoding="utf-8")
         scripts = folder / "completions"
         scripts.mkdir()
         for shell, filename in [("bash","scoper.bash"),("fish","scoper.fish"),
@@ -73,4 +84,11 @@ def package(binary, destination):
 
 
 if __name__=="__main__":
-    print(package(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve()))
+    import argparse
+    args = argparse.ArgumentParser()
+    args.add_argument("binary", type=Path)
+    args.add_argument("destination", type=Path)
+    args.add_argument("--library", type=Path)
+    opts = args.parse_args()
+    print(package(opts.binary.resolve(), opts.destination.resolve(),
+                  opts.library.resolve() if opts.library else None))
