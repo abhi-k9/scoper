@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +56,13 @@ def package(binary, destination):
             inventory.append({k:crate[k] for k in ("name","version","license","repository")})
         (notices/"packages.json").write_text(json.dumps(inventory, indent=2),encoding="utf-8")
         if os.name=="nt":
-            archive = Path(shutil.make_archive(str(destination/name),"zip",temp,name))
+            archive = destination / (name+".zip")
+            # Registry source notices may carry Unix epoch timestamps.
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as bundle:
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file():
+                        bundle.write(path, path.relative_to(temp))
+
         else:
             archive = destination / (name+".tar.gz")
             with tarfile.open(archive,"w:gz") as bundle:

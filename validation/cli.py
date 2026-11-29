@@ -1,5 +1,6 @@
 """Exercise the standalone terminal contract with no external search executable."""
 import base64
+import errno
 import json
 import os
 from pathlib import Path
@@ -82,14 +83,24 @@ def exercise(base):
     result("include","clear")
     if os.name!="nt":
         raw=b"raw\xff\nname"
-        with open(os.fsencode(root)+b"/"+raw,"wb") as f:
-            f.write(b"needle \xff\n")
+        try:
+            file = open(os.fsencode(root)+b"/"+raw,"wb")
+        except OSError as error:
+            if sys.platform!="darwin" or error.errno!=errno.EILSEQ:
+                raise
+            # APFS enforces valid UTF-8 at creation. Still exercise delimiter
+            # handling on disk and raw bytes through the independent matcher.
+            raw=b"raw-newline\nname"
+            file=open(os.fsencode(root)+b"/"+raw,"wb")
+        with file:
+            file.write(b"needle \xff\n")
         assert raw in call("files","--null").split(b"\0")
-        wire={"bytes":base64.b64encode(raw).decode()}
-        assert wire in [row["path"] for row in result("files")["items"]]
+        reported=raw.decode() if raw.isascii() else {"bytes":base64.b64encode(raw).decode()}
+        assert reported in [row["path"] for row in result("files")["items"]]
+        wire={"bytes":base64.b64encode(b"raw\xff\nname").decode()}
         result("include","add","raw?*")
         raw_hit=result("grep","needle")["items"][0]
-        assert raw_hit["path"]==wire and base64.b64decode(raw_hit["text"]["bytes"])==b"needle \xff"
+        assert raw_hit["path"]==reported and base64.b64decode(raw_hit["text"]["bytes"])==b"needle \xff"
         req.update(op="scope.match",input={"snapshot":{"enabled":True,"definition":{"include":["raw?*"],"exclude":[]}},"paths":[wire]})
         assert json.loads(call("api","--protocol","1",data=json.dumps(req).encode()))["result"]["matches"]==[True]
         result("include","clear")
