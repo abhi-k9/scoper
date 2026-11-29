@@ -113,9 +113,9 @@ fn response(args: &[String]) -> (Value, u8) {
         Err((code, message)) => {
             let (reply, _) = fail(code, message);
             let status = match code {
-                "state_conflict" | "state_busy" => 3,
-                "unsupported_schema" | "missing_source" => 4,
-                "io_error" | "corrupt_state" => 5,
+                "state_conflict" | "state_busy" | "stale_source" => 3,
+                "unsupported_schema" | "missing_source" | "unavailable" | "discovery_limit" => 4,
+                "io_error" | "corrupt_state" | "invalid_database" | "cache_corrupt" => 5,
                 _ => 2,
             };
             (reply, status)

@@ -66,6 +66,11 @@ fn decode<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
     serde_json::from_value(v).map_err(|e| invalid(&e.to_string()))
 }
 pub const OPERATIONS: &[&str] = &[
+    "database.list",
+    "database.current",
+    "database.prepare",
+    "database.select",
+    "database.clear",
     "project.info",
     "state.read",
     "state.replace",
@@ -104,7 +109,15 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
     }
     let marker_path = target.with_added_extension("migration");
     let migration = matches!(op, "state.plan" | "state.migrate" | "state.rollback");
-    let mutating = !matches!(op, "state.plan" | "state.read" | "project.info");
+    let mutating = !matches!(
+        op,
+        "state.plan"
+            | "state.read"
+            | "project.info"
+            | "database.list"
+            | "database.current"
+            | "database.prepare"
+    );
     // All portable clients lock the destination first, then the legacy writer's lock.
     let _portable_lock = if mutating {
         Some(Lock::acquire(&target)?)
@@ -251,6 +264,27 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
         return Ok(json!({"active":marker.active}));
     }
     match op {
+        "database.prepare" | "database.list" | "database.current" => {
+            let mut result =
+                crate::database::operation(&root, op, input, &state, project.as_deref())?;
+            result["version"] = json!(token);
+            return Ok(result);
+        }
+        "database.select" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Select {
+                path: String,
+            }
+            state["database_path"] = json!(crate::database::selected(
+                &root,
+                &decode::<Select>(input)?.path
+            )?);
+        }
+        "database.clear" => {
+            decode::<Empty>(input)?;
+            state.as_object_mut().unwrap().remove("database_path");
+        }
         "state.replace" => {
             if expected.is_none() {
                 return Err(invalid("state.replace requires if_version"));
