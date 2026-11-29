@@ -1,0 +1,178 @@
+{
+  "nvim": "NVIM v0.12.6",
+  "paths": 64,
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "reference": "f08e94ad5bdea6c0bf70db1ff043f2c440eb9b32",
+  "rg": "ripgrep 15.2.0 (rev e89fff89ac)",
+  "runs": 25,
+  "samples": [
+    {
+      "captured_64_ms": 2.441535,
+      "cli_batch_64_ms": 4.644135,
+      "cli_per_row_64_ms": 214.437795,
+      "rg_version_ms": 1.40879
+    },
+    {
+      "captured_64_ms": 1.206629,
+      "cli_batch_64_ms": 4.401884,
+      "cli_per_row_64_ms": 205.277875,
+      "rg_version_ms": 1.016326
+    },
+    {
+      "captured_64_ms": 0.501928,
+      "cli_batch_64_ms": 3.881247,
+      "cli_per_row_64_ms": 215.340756,
+      "rg_version_ms": 0.977157
+    },
+    {
+      "captured_64_ms": 0.524562,
+      "cli_batch_64_ms": 3.851337,
+      "cli_per_row_64_ms": 202.479629,
+      "rg_version_ms": 1.044047
+    },
+    {
+      "captured_64_ms": 0.539595,
+      "cli_batch_64_ms": 4.964443,
+      "cli_per_row_64_ms": 208.045673,
+      "rg_version_ms": 1.03971
+    },
+    {
+      "captured_64_ms": 0.58996,
+      "cli_batch_64_ms": 3.954757,
+      "cli_per_row_64_ms": 200.182097,
+      "rg_version_ms": 0.927423
+    },
+    {
+      "captured_64_ms": 0.63691,
+      "cli_batch_64_ms": 3.651956,
+      "cli_per_row_64_ms": 196.145959,
+      "rg_version_ms": 0.850708
+    },
+    {
+      "captured_64_ms": 0.694666,
+      "cli_batch_64_ms": 4.294263,
+      "cli_per_row_64_ms": 200.094386,
+      "rg_version_ms": 0.914935
+    },
+    {
+      "captured_64_ms": 0.900443,
+      "cli_batch_64_ms": 4.014065,
+      "cli_per_row_64_ms": 184.408296,
+      "rg_version_ms": 1.016406
+    },
+    {
+      "captured_64_ms": 1.108362,
+      "cli_batch_64_ms": 3.694039,
+      "cli_per_row_64_ms": 186.20851,
+      "rg_version_ms": 0.852391
+    },
+    {
+      "captured_64_ms": 0.378234,
+      "cli_batch_64_ms": 3.899085,
+      "cli_per_row_64_ms": 190.830103,
+      "rg_version_ms": 1.26709
+    },
+    {
+      "captured_64_ms": 0.4494,
+      "cli_batch_64_ms": 3.588651,
+      "cli_per_row_64_ms": 192.932737,
+      "rg_version_ms": 0.839842
+    },
+    {
+      "captured_64_ms": 0.465284,
+      "cli_batch_64_ms": 3.609392,
+      "cli_per_row_64_ms": 189.878212,
+      "rg_version_ms": 0.85221
+    },
+    {
+      "captured_64_ms": 0.483091,
+      "cli_batch_64_ms": 3.978863,
+      "cli_per_row_64_ms": 207.586279,
+      "rg_version_ms": 0.913322
+    },
+    {
+      "captured_64_ms": 0.457492,
+      "cli_batch_64_ms": 4.057631,
+      "cli_per_row_64_ms": 217.639388,
+      "rg_version_ms": 1.095984
+    },
+    {
+      "captured_64_ms": 0.574907,
+      "cli_batch_64_ms": 3.779446,
+      "cli_per_row_64_ms": 193.190342,
+      "rg_version_ms": 1.071268
+    },
+    {
+      "captured_64_ms": 0.772913,
+      "cli_batch_64_ms": 4.004852,
+      "cli_per_row_64_ms": 195.849366,
+      "rg_version_ms": 0.946401
+    },
+    {
+      "captured_64_ms": 1.062895,
+      "cli_batch_64_ms": 3.956369,
+      "cli_per_row_64_ms": 209.689755,
+      "rg_version_ms": 1.127191
+    },
+    {
+      "captured_64_ms": 1.014433,
+      "cli_batch_64_ms": 3.876461,
+      "cli_per_row_64_ms": 241.601829,
+      "rg_version_ms": 1.014733
+    },
+    {
+      "captured_64_ms": 0.520236,
+      "cli_batch_64_ms": 3.78944,
+      "cli_per_row_64_ms": 213.941265,
+      "rg_version_ms": 0.88566
+    },
+    {
+      "captured_64_ms": 0.422791,
+      "cli_batch_64_ms": 3.854047,
+      "cli_per_row_64_ms": 232.18972,
+      "rg_version_ms": 0.91939
+    },
+    {
+      "captured_64_ms": 0.460297,
+      "cli_batch_64_ms": 3.684514,
+      "cli_per_row_64_ms": 232.870821,
+      "rg_version_ms": 0.827644
+    },
+    {
+      "captured_64_ms": 1.450633,
+      "cli_batch_64_ms": 3.600999,
+      "cli_per_row_64_ms": 207.090494,
+      "rg_version_ms": 0.915876
+    },
+    {
+      "captured_64_ms": 0.435249,
+      "cli_batch_64_ms": 4.135376,
+      "cli_per_row_64_ms": 213.959641,
+      "rg_version_ms": 0.83838
+    },
+    {
+      "captured_64_ms": 0.571191,
+      "cli_batch_64_ms": 3.591085,
+      "cli_per_row_64_ms": 187.800725,
+      "rg_version_ms": 0.906843
+    }
+  ],
+  "summary": {
+    "captured_64_ms": {
+      "median": 0.571191,
+      "p95": 1.450633
+    },
+    "cli_batch_64_ms": {
+      "median": 3.881247,
+      "p95": 4.644135
+    },
+    "cli_per_row_64_ms": {
+      "median": 205.277875,
+      "p95": 232.870821
+    },
+    "rg_version_ms": {
+      "median": 0.927423,
+      "p95": 1.26709
+    }
+  }
+}

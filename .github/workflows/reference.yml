@@ -65,3 +65,21 @@ jobs:
           nvim --headless --noplugin -u NONE -l tests/run.lua
       - name: Cross-process C++ fixture
         run: python validation/baseline.py reference --units 128 --runs 3 --pairs 3
+      - name: Captured file and directory callbacks
+        run: python validation/callbacks.py reference
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nvim-telescope/telescope.nvim
+          ref: 1e1bab730218eaf97fce743be3f56e51075928ac
+          path: telescope
+          persist-credentials: false
+      - name: Real file and grep picker results
+        run: >-
+          nvim --headless --noplugin -i NONE -u NONE -l validation/picker.lua
+          "${{ github.workspace }}/reference/scoper.nvim"
+          "${{ github.workspace }}/plenary" "${{ github.workspace }}/telescope"
+      - if: runner.os == 'Linux'
+        name: Real clangd build selection and restart
+        run: |
+          command -v clangd || (sudo apt-get update && sudo apt-get install -y clangd)
+          nvim --headless --noplugin -i NONE -u NONE -l validation/clangd.lua "$PWD/reference/scoper.nvim" "$(command -v clangd)"
