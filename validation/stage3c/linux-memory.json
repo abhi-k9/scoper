@@ -1,0 +1,78 @@
+{
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "rows": 65536,
+  "retained": 24576,
+  "pairs": 3,
+  "summary": {
+    "reference": {
+      "cold_ms": {
+        "median": 1756.139901,
+        "p95": 2754.479356
+      },
+      "warm_ms": {
+        "median": 0.348815,
+        "p95": 0.453176
+      }
+    },
+    "rust": {
+      "cold_ms": {
+        "median": 227.390871,
+        "p95": 255.661417
+      },
+      "warm_ms": {
+        "median": 0.37364,
+        "p95": 0.398307
+      }
+    }
+  },
+  "samples": [
+    {
+      "warm_ms": 0.348815,
+      "cold_ms": 2754.479356,
+      "sampled_tree_peak_kib": 123444,
+      "native": false,
+      "pair": 0,
+      "sha256": "e3e240cb16a3aee5f628f03b9aae1ff4d71e849eef87dbd719c24456d3c1a7f2"
+    },
+    {
+      "warm_ms": 0.37364,
+      "cold_ms": 255.661417,
+      "sampled_tree_peak_kib": 20440,
+      "native": true,
+      "pair": 0,
+      "sha256": "022a4743c60eff48095bd68831e842454db5587b625a6d23d417b2116888b366"
+    },
+    {
+      "warm_ms": 0.231094,
+      "cold_ms": 227.390871,
+      "sampled_tree_peak_kib": 20204,
+      "native": true,
+      "pair": 1,
+      "sha256": "022a4743c60eff48095bd68831e842454db5587b625a6d23d417b2116888b366"
+    },
+    {
+      "cold_ms": 1736.387957,
+      "warm_ms": 0.193233,
+      "sampled_tree_peak_kib": 123520,
+      "native": false,
+      "pair": 1,
+      "sha256": "519300cdf512bb3b64321af588a41f6ac251a59f47802029496d27f36df62a62"
+    },
+    {
+      "warm_ms": 0.453176,
+      "cold_ms": 1756.139901,
+      "sampled_tree_peak_kib": 123540,
+      "native": false,
+      "pair": 2,
+      "sha256": "f0815ab8b7422f9436e97048b4863ff2b3f87131d9d71a092891a39b85f60f1c"
+    },
+    {
+      "warm_ms": 0.398307,
+      "cold_ms": 180.173036,
+      "sampled_tree_peak_kib": 20280,
+      "native": true,
+      "pair": 2,
+      "sha256": "022a4743c60eff48095bd68831e842454db5587b625a6d23d417b2116888b366"
+    }
+  ]
+}

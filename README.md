@@ -1,5 +1,7 @@
 # Scoper · portable Rust core review
 
+**Stage 3c adds compilation database preparation.** Select a build, filter its database with the active scope, or enable the Rust cold worker in Neovim. [Usage and benchmark results](docs/stage3c.md)
+
 **Stage 3b adds opt-in portable project state.** The Rust CLI reads project settings, updates named scopes and migrates the legacy store explicitly. [State operations and migration](docs/stage3b.md)
 
 The CLI and opt-in Neovim matcher passed the Stage 3a native matrix on Linux, Windows and macOS. [Matcher report](docs/stage3a.md) · [Native checks](https://github.com/abhi-k9/scoper/actions/runs/46277358481)
