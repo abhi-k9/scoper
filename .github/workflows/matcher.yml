@@ -41,6 +41,24 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal
       - run: cargo +1.100.1 test --workspace --locked
       - run: cargo +1.100.1 build --workspace --locked --release
+      - name: Package native offline CLI
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          cargo +1.100.1 fetch --locked
+          python packaging/archive.py target/release/${{ matrix.cli }} dist
+      - name: Exercise extracted CLI with an empty PATH
+        run: python validation/archive.py dist
+      - name: Check native shell quoting
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./validation/windows_cli.ps1 target/release/scoper.exe
+      - name: Upload offline CLI archive and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scoper-cli-${{ runner.os }}-${{ runner.arch }}
+          path: dist/
+          if-no-files-found: error
       - run: python validation/database.py target/release/${{ matrix.cli }}
       - name: Compare cold database workers and verify warm reuse
         run: python validation/database_bench.py reference target/release/${{ matrix.library }} 128 2

@@ -1,4 +1,6 @@
-# Proposed CLI and protocol v1
+# CLI and protocol v1 design
+
+The [Stage 4 CLI guide](cli.md) specifies the shipped contract. This design also records earlier proposals and examples.
 
 The command groups follow the existing user vocabulary. Keep short top-level commands for streaming operations. Reserve a single versioned stdin entry point for structured operations such as applying a captured overlay. All examples here describe a proposed interface.
 

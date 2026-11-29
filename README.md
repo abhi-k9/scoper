@@ -1,5 +1,7 @@
 # Scoper · portable Rust core review
 
+**Stage 4 adds the standalone terminal CLI.** Run `scoper scope list`, `scoper files --null` or `scoper grep -e Surface`. Platform CI produces native offline CLI archives with completions and checksums. [CLI guide](docs/cli.md)
+
 **Stage 3c adds compilation database preparation.** Select a build, filter its database with the active scope, or enable the Rust cold worker in Neovim. [Usage and benchmark results](docs/stage3c.md)
 
 **Stage 3b adds opt-in portable project state.** The Rust CLI reads project settings, updates named scopes and migrates the legacy store explicitly. [State operations and migration](docs/stage3b.md)
