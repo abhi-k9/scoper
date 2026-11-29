@@ -1,0 +1,114 @@
+use scoper::{Matcher, Snapshot, validate_path};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+const LIMIT: u64 = 1024 * 1024;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    protocol: u32,
+    id: Option<String>,
+    project_root: String,
+    op: String,
+    input: Input,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    snapshot: Snapshot,
+    paths: Option<Vec<String>>,
+}
+
+fn api(req: Request) -> Result<Value, (&'static str, String)> {
+    if req.protocol != 1 {
+        return Err(("unsupported_protocol", "expected protocol 1".into()));
+    }
+    let invalid = |s| ("invalid_input", s);
+    let matcher = Matcher::compile(&req.project_root, req.input.snapshot).map_err(invalid)?;
+    match req.op.as_str() {
+        "scope.match" | "scope.excluded_directory" => {
+            let paths = req
+                .input
+                .paths
+                .ok_or_else(|| invalid("paths must be an array".into()))?;
+            let mut matches = Vec::with_capacity(paths.len());
+            for path in paths {
+                validate_path(&path).map_err(invalid)?;
+                matches.push(if req.op == "scope.match" {
+                    matcher.matches(&path)
+                } else {
+                    matcher.excluded_directory(&path)
+                });
+            }
+            Ok(json!({ "matches": matches }))
+        }
+        "scope.query" if req.input.paths.is_none() => Ok(json!(matcher.query())),
+        "scope.query" => Err(invalid("scope.query takes no paths".into())),
+        _ => Err(("unsupported_operation", "unknown operation".into())),
+    }
+}
+
+fn response(args: &[String]) -> (Value, u8) {
+    let fail = |code, msg: String| {
+        (
+            json!({"protocol":1,"ok":false,"error":{"code":code,"message":msg}}),
+            2,
+        )
+    };
+    if args == ["version", "--json"] {
+        return (
+            json!({"protocol":1,"ok":true,"result":{"version":env!("CARGO_PKG_VERSION"),"protocols":[1],
+            "capabilities":["scope.match","scope.query","scope.excluded_directory"]}}),
+            0,
+        );
+    }
+    if args.len() != 3 || args[..2] != ["api", "--protocol"] {
+        return fail("usage", "expected api --protocol 1".into());
+    }
+    if args[2] != "1" {
+        return fail("unsupported_protocol", "expected protocol 1".into());
+    }
+    let mut data = Vec::new();
+    if let Err(e) = io::stdin().take(LIMIT + 1).read_to_end(&mut data) {
+        return (
+            json!({"protocol":1,"ok":false,"error":{"code":"io_error","message":e.to_string()}}),
+            5,
+        );
+    }
+    if data.len() as u64 > LIMIT {
+        return fail("request_too_large", "request exceeds 1 MiB".into());
+    }
+    let req: Request = match serde_json::from_slice(&data) {
+        Ok(r) => r,
+        Err(e) => return fail("invalid_input", e.to_string()),
+    };
+    let id = req.id.clone();
+    let (mut reply, status) = match api(req) {
+        Ok(result) => (json!({"protocol":1,"ok":true,"result":result}), 0),
+        Err((code, message)) => fail(code, message),
+    };
+    if let Some(id) = id {
+        reply["id"] = Value::String(id);
+    }
+    (reply, status)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.is_empty() || args == ["--help"] {
+        println!("scoper version [--json]\nscoper api --protocol 1 < request.json");
+        return ExitCode::SUCCESS;
+    }
+    if args == ["version"] {
+        println!("scoper {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    let (reply, status) = response(&args);
+    if writeln!(io::stdout().lock(), "{reply}").is_err() {
+        return ExitCode::from(5);
+    }
+    ExitCode::from(status)
+}
