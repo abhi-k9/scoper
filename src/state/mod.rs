@@ -81,6 +81,9 @@ pub const OPERATIONS: &[&str] = &[
 ];
 
 pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Result<Value> {
+    if !input.is_object() {
+        return Err(invalid("operation input must be an object"));
+    }
     crate::validate_path(root).map_err(|s| invalid(&s))?;
     let cwd = env::current_dir().map_err(storage::io)?;
     let root = crate::path::resolve(

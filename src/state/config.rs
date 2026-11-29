@@ -26,6 +26,9 @@ fn list(v: &Value, patterns: bool, limit: usize, budget: &mut usize) -> Result<(
         let s = item.as_str().ok_or(invalid("expected string"))?;
         crate::validate_path(s).map_err(|s| invalid(&s))?;
         if patterns {
+            if s.trim_matches('/').is_empty() {
+                return Err(invalid("glob must contain a path component"));
+            }
             crate::glob::Glob::new(s, budget)
                 .map_err(|_| invalid("invalid glob or pattern budget exceeded"))?;
         }

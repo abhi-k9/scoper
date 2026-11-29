@@ -22,7 +22,16 @@ assert(not old.save(original), "stale legacy save replaced Rust publication")
 local current = assert(old.load())
 assert(current.enabled)
 current.database_path = "build/debug"
+-- A legacy publication holds its lock while the Rust process tries to save.
+local util = require("scoper.util")
+local publish = util.atomic_write
+util.atomic_write = function(...)
+  local attempt = api("scope.disable")
+  assert(attempt.error.code == "state_busy", vim.inspect(attempt))
+  return publish(...)
+end
 assert(old.save(current))
+util.atomic_write = publish
 local stale = api("scope.disable", first.result.version)
 assert(stale.error.code == "state_conflict")
 assert(api("state.read").result.state.database_path == "build/debug")
