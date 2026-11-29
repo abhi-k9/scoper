@@ -50,6 +50,9 @@ jobs:
           ref: 74b06c6c75e4eeb3108ec01852001636d85a932b
           path: plenary
           persist-credentials: false
+      - name: Use physical temporary directory for the reference fixtures
+        if: runner.os == 'macOS'
+        run: python -c "import os,pathlib; print('TMPDIR=' + str(pathlib.Path(os.environ['TMPDIR']).resolve()))" >> "$GITHUB_ENV"
       - name: Pinned Neovim specs with Rust callbacks
         shell: bash
         run: |
