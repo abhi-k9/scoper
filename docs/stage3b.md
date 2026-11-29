@@ -1,0 +1,33 @@
+# Portable project state
+
+Run `scoper api --protocol 1` with one JSON document on stdin. Read a snapshot with this request.
+
+~~~json
+{"protocol":1,"id":"read1","project_root":".","op":"state.read","input":{}}
+~~~
+
+The result includes the normalized root, state path, full state and an opaque version. A relative root resolves against the subprocess cwd. In Neovim capture the global cwd with `vim.fn.getcwd(-1,-1)`, apply the trusted project-root callback there, and pass the resulting root explicitly. The state backend is opt-in. The installed editor continues to use its existing store.
+
+| Operation | Input and behavior |
+|---|---|
+| project.info | Empty object. Returns the validated project document, root, effective state path and migration status. |
+| scope.create, scope.select, scope.delete | Object containing a name. Creation selects the new scope. Deleting the last scope fails. |
+| scope.enable, scope.disable, scope.toggle | Empty object. Toggle requires the top-level if_version from the previous read. |
+| state.replace | Supply the complete edited document as input.state and the original if_version. Use for batched include, exclude and build-choice edits. Preserve extension fields when building an overlay. |
+| state.plan, state.migrate, state.rollback | Empty object. Plan returns the source, destination, current activation status, version and whether the destination is absent or identical. |
+
+A successful state mutation returns state, version and persisted. A stale precondition or occupied lock returns exit 3. Keep a failed edit and its original version in the editor. After a busy or transient I/O failure retry the same overlay with that version. After a conflict, read the current snapshot, reconcile both edits explicitly, then use its version. A lost subprocess response requires a fresh read before retry. Schema failures return exit 4 and corrupt state returns exit 5. A malformed v1 document requires explicit repair. Missing schema_version is accepted for an otherwise valid legacy state.
+
+## Store selection and migration
+
+Use the same absolute SCOPER_STATE_DIR across clients, or use the platform default. Linux uses XDG_STATE_HOME/scoper with a ~/.local/state fallback, macOS uses ~/Library/Application Support/Scoper/state and Windows uses %LOCALAPPDATA%/Scoper/state. Choose a private local directory. While running older Neovim installations, set SCOPER_LEGACY_DIR to the same absolute `stdpath("data") .. "/scoper"` directory for every portable client. State operations then use the existing legacy document. Project .scoper.json settings seed missing state and default excludes for new scopes. Personal edits and saved database selection live in the state document.
+
+1. Read state and run state.plan. Supply the same project root spelling the editor used, especially for historical Windows hashes. Resolve duplicate legacy filenames or a divergent destination manually.
+2. Close old editors before cutover and keep both directory settings fixed through verification. Older plugins cannot follow a migration marker. Send state.migrate with the plan's version. Scoper locks both stores in destination-first order, copies and verifies the original bytes, then atomically publishes an activation marker. An identical copy left before activation can be reused. Retain the source as a backup.
+3. Read state again and verify the active path. Portable-only sessions can omit SCOPER_LEGACY_DIR after activation. For rollback, restore that setting first. state.rollback checks both files against the imported bytes and switches the marker back. If either file has changed, export and reconcile the edits before switching. The destination copy is retained.
+
+The Rust writer uses the legacy owner-marked lock directory, a private same-directory temporary file, a file sync and atomic replacement. A terminated writer can leave a lock. Inspect its owner and verify that process has exited on the owning host before removing it. An elapsed timeout alone never authorizes removal. The guarantees cover atomic visibility on local filesystems. Power-loss durability of directory entries, network filesystems and WSL mounts require separate validation.
+
+State files are limited to 16 MiB and project config and protocol requests to 1 MiB. Large stores can use named mutations even when a whole-document request would exceed the limit. The state protocol accepts UTF-8 paths. Picker, clangd and trusted machine-local configuration still belong to their existing integrations. Compilation database publication is Stage 3c.
+
+Run `python validation/state.py target/debug/scoper /path/to/pinned/nvim-config` after building with Cargo. The fixture checks the pinned Neovim writer, stale content with identical timestamps, 16 competing CLI writers, failure/retry of an editor overlay, unsupported schemas, migration replay and rollback after an edit. The matrix runs the same fixture against native release binaries.

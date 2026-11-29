@@ -41,6 +41,7 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal
       - run: cargo +1.100.1 test --workspace --locked
       - run: cargo +1.100.1 build --workspace --locked --release
+      - run: python validation/state.py target/release/${{ matrix.cli }} reference
       - run: >
           python validation/portable.py target/release/${{ matrix.cli }} reference
           --library target/release/${{ matrix.library }}
