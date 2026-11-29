@@ -64,6 +64,9 @@ pub(super) fn replacement(bytes: &[u8], input: Value, fresh: Value) -> Result<Va
     let defaults = defaults.unwrap_or(fresh);
     config::validate(&defaults)?;
     let state = match serde_json::from_slice::<Value>(bytes) {
+        Ok(state) if state.as_object().is_some_and(|o| o.is_empty()) => {
+            return Err(conflict("store is already valid"));
+        }
         Ok(state) => match config::validate(&state) {
             Ok(()) => return Err(conflict("store is already valid")),
             Err(("corrupt_state", _)) => state,
@@ -74,7 +77,21 @@ pub(super) fn replacement(bytes: &[u8], input: Value, fresh: Value) -> Result<Va
         Err(e) if e.to_string().starts_with("recursion limit exceeded") => {
             return Err(invalid("store exceeds the JSON nesting limit"));
         }
-        Err(_) => Value::Null,
+        Err(_) => {
+            // A partial object can contain an unsupported schema after the
+            // syntax error. Limit automatic repair to unambiguously broken
+            // legacy input. Preserve ambiguous objects for manual recovery.
+            let mut significant = bytes.iter().copied().filter(|b| !b.is_ascii_whitespace());
+            if bytes.starts_with(&[0xef, 0xbb, 0xbf])
+                || (significant.next() == Some(b'{') && significant.next() == Some(b'"'))
+            {
+                return Err((
+                    "corrupt_state",
+                    "cannot establish schema of malformed object; original preserved".into(),
+                ));
+            }
+            Value::Null
+        }
     };
     let state = normalize(state, defaults);
     config::validate(&state)?;

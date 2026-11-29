@@ -66,6 +66,11 @@ with TemporaryDirectory() as tmp:
     assert call("state.recover", stale)["code"] in ("state_conflict", "unsupported_schema")
     assert backups() == previous and path.read_bytes() == b'{"schema_version":2}'
 
+    for unsafe_bytes in (b'{"broken": , "schema_version":2}', b'{"schema_version":2,'):
+        path.write_bytes(unsafe_bytes)
+        assert plan()["code"] == "corrupt_state"
+        assert previous == backups() and path.read_bytes() == unsafe_bytes
+
     if sys.platform == "linux":
         import resource
         import signal
