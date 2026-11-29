@@ -1,19 +1,24 @@
-# Scoper portable core review
+# Scoper · portable Rust core review
 
-This repository contains the Stage 1 validation baseline for extracting Scoper from the Neovim configuration. The working plugin is in [the pinned reference checkout](https://github.com/abhi-k9/nvim-config/tree/f08e94ad5bdea6c0bf70db1ff043f2c440eb9b32/scoper.nvim). Install the plugin from there during review.
+**Stage 1–2 review.** The proposed architecture is a Rust library, a standalone CLI and a small Neovim native matcher linking the same library. Scope and path parity, synchronous editor response times and installation on three operating systems are the first implementation gate. The bundled plugin in nvim-config remains the version to install today. [Working plugin at the reference revision](https://github.com/abhi-k9/nvim-config/tree/f08e94ad5bdea6c0bf70db1ff043f2c440eb9b32/scoper.nvim)
 
-## Reproduce the baseline
+| Review material | Contents |
+|---|---|
+| [Behavior and boundaries](docs/reference-behavior.md) | Commands, APIs, keybindings, host configuration, all 15 modules, matching, CDB, LSP, persistence, platform behavior and known defects |
+| [Current validation and reproduction](validation/review/README.md) | Independent Linux runs, two C++ profiles, headless picker and callback latency, a live clangd build change and original raw samples |
+| [Architecture decision](docs/architecture.md) | Five alternatives, Rust/Neovim boundary, storage, migration, stale jobs, deployment and rollback |
+| [CLI and protocol v1 proposal](docs/interface.md) | Human and machine commands, example requests and responses, streaming, exit codes, cancellation and compatibility |
+| [Implementation plan and release gates](docs/rollout.md) | Independently reviewable stages, measured thresholds, outstanding checks and the decisions requested |
+| [Editor feasibility](docs/editors.md) | Released and experimental capabilities for Helix, Fresh, Zed, VS Code and Emacs |
+| [Historical validation](docs/validation.md) | Previous measurements at the same reference SHA and the earlier native matrix |
 
-Use Python 3.9+, Git, Neovim 0.12.6 and ripgrep. Run from this repository. The checkout commands require network access. An existing clean checkout at the same revision works offline.
+The Rust repository was empty at inspection. This review branch retains the previous agent's validation and audit commits through fd004d9. The new checks run the actual bundled plugin. The separate scoper-lua feature branch also supplied a working matcher executable for comparing subprocess and in-process calls. The review's scopes, command names and protocol examples describe the proposed implementation. The available executable probes are under validation/.
 
-```sh
-git clone https://github.com/abhi-k9/nvim-config.git reference
-git -C reference checkout --detach f08e94ad5bdea6c0bf70db1ff043f2c440eb9b32
-python validation/baseline.py reference --runs 25
-```
+## Review outcome
 
-The driver checks the Git revision and plugin working tree, creates temporary stores and caches, generates two C++ builds and compares the filtered databases to an independently constructed expected sequence. It verifies both source files byte-for-byte, both command representations, arguments with spaces, response files, duplicate translation units, cache reuse, captured scope lifetime, build selection, toggle and reload. Each sample starts a fresh editor. Concurrent runs share cache storage across real editor and worker processes. `--strict` additionally requires a single output digest and zero cold directory-creation failures. Unexpected errors and incorrect outputs always fail. The larger timing run and its raw samples are in [linux-baseline.json](validation/linux-baseline.json).
+- The standalone reference suite passed 398 cases on Linux. Host Telescope and Neo-tree passed 29 more. A real clangd session observed the correct Debug and Release macro types across three automatic client restarts and restored the full selected Release database on toggle-off.
+- For 4,096 C++ files and 8,192 database rows per build, cold worker preparation took 87.90 ms median and warm preparation 0.118 ms. For 32,768 files and 65,536 rows, cold worker preparation took 910.38 ms. Repeated small cold runs produced 17 digests for semantically identical output. Deterministic publication is a required improvement.
+- For 64 arbitrary paths a captured Neovim predicate took 0.57 ms median, one Lua CLI batch took 3.88 ms, and a subprocess per path took 205.28 ms. Proposed editor packaging keeps callbacks synchronous and in-process while streaming and cold CDB work can use the CLI.
+- New validation was run on Linux x86-64. Earlier native CI on this reference supplies historical Windows/macOS evidence. Native Rust performance, Windows/MSVC, macOS packaging, WSL, shared filesystems and migration behavior require implementation and validation before release.
 
-Run the existing plugin suite from the source checkout's `scoper.nvim` directory with `nvim --headless --noplugin -u NONE -l tests/run.lua`. From the checkout root, run `nvim --headless --noplugin -u NONE -l scoper.nvim/tests/run.lua tests/scoper_telescope_spec.lua` for real host integration. Substitute `tests/scoper_explorer_spec.lua` for explorer behavior. The reference suite normally fetches Plenary on the first run. The workflow preseeds the observed revision. Host tests additionally need the plugins from the reference lockfile, or the host's documented offline seed.
-
-The GitHub Actions matrix runs the reference suite and a smaller generated fixture on Linux, macOS and Windows. Wall-clock thresholds belong on matched machines. The matrix checks correctness.
+The review requests approval for Stage 3a, the compatibility and packaging spike. Production code and the Neovim configuration are unchanged. The remaining stages have explicit pass/rollback criteria in the implementation plan.

@@ -1,4 +1,6 @@
-# Reference validation and performance
+# Historical reference validation and performance
+
+This report and its original raw samples were retained from scoper-lua. The Rust review reran the same plugin and two fixture sizes and added live editor and transport measurements. Use the separate review results for the current decision. [Current results](../validation/review/README.md) · [Prior reference branch](https://github.com/abhi-k9/scoper-lua/tree/fd004d9431ff20af8582de8d74f91838875d820c)
 
 ## What ran
 
@@ -52,7 +54,7 @@ Scope capture and row matching are timed inside Neovim. The rg rows time backend
 
 On the small run, 14 of 16 concurrent callers succeeded, two received E739 while the other process created the directory, and every published object read back correctly. On the large run, four of four callers succeeded. Cold output varied across independent processes (20 distinct digests in 25 small runs, six in seven large runs). All complete kept rows and both source hashes matched expectations. Treat either failure of determinism or a rejected valid concurrent request as a defect for the new implementation. The baseline driver's `--strict` option enforces both. Ordinary baseline mode reports the known defects and fails on unexpected errors.
 
-On the first native Scoper matrix run, Ubuntu and Windows passed the pinned suite and generated fixture. The macOS reference suite failed with 71 failed assertions. Paths in failure output show the same temp root as `/var/folders/…` and `/private/var/folders/…` across tempname, cwd and buffer names. The repeat uses a physically spelled TMPDIR for the original suite. Preserve this first run as evidence of alias-sensitive behavior. Test distinct logical project identities separately from comparison of editor-returned aliases during extraction. [First native run](https://github.com/abhi-k9/scoper/actions/runs/46229920760)
+On the first native Scoper matrix run, Ubuntu and Windows passed the pinned suite and generated fixture. The macOS reference suite failed with 71 failed assertions. Paths in failure output show the same temp root as `/var/folders/…` and `/private/var/folders/…` across tempname, cwd and buffer names. The repeat uses a physically spelled TMPDIR for the original suite. Preserve this first run as evidence of alias-sensitive behavior. Test distinct logical project identities separately from comparison of editor-returned aliases during extraction. [First native run](https://github.com/abhi-k9/scoper-lua/actions/runs/46229920760)
 
 ## Proposed acceptance gates
 

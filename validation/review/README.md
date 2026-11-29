@@ -30,7 +30,7 @@ Omit the optional peer for a reference-only callback check. To reproduce the pee
 | Determinism | 17 byte digests in 25 small cold samples, 6 in 7 large cold samples. Each profile reused one fixture with the same source paths and bytes |
 | Real clangd | Four initialized clients across three automatic replacements. Debug → filtered Debug → filtered Release → complete Release produced hover types int, int, double, double. Both builds put their macro in a working-directory-relative response file with a space. Final state retained scope one, selected Release, scoping off. Original rows survived. No query-driver permission granted |
 | Repeated real Telescope file/grep pickers | 25 opens per operation, 1,024 C++ files, 512 eligible and 512 excluded. Every result set checked. First eligible manager entry and completion timed, with previews disabled |
-| Captured predicate vs subprocess calls | 64 previously unseen, nonexistent paths per batch, 32 eligible. Changed active scope after capture. Also checked conservative directory classification. Compared the same ordered answers from the Linux Lua peer |
+| Captured predicate vs subprocess calls | The same 64 nonexistent paths in each batch, 32 eligible. Changed active scope after capture. Also checked conservative directory classification. Compared the same ordered answers from the Linux Lua peer |
 
 The new local runs use glibc 2.41, kernel 6.18.57, four CPUs of cgroup quota. Small samples = 25. Large samples = 7 so nearest-rank p95 there is the maximum. OS page cache may be warm. Times are milliseconds. Parent RSS excludes child processes. Synthetic command lines are short. Machine results vary.
 
