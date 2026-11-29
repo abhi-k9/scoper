@@ -100,6 +100,10 @@ def exercise(executable, reference, nvim, library):
 
         for data in (b"[]", b"{}", b"{", b" " * (1024 * 1024 + 1)):
             assert not call(cmd, data, 2)["ok"]
+        assert call(cmd, b"{", 2)["error"]["code"] == "invalid_json"
+        bad_input = dict(requests[0], input={"snapshot": False})
+        rejected = call(cmd, json.dumps(bad_input).encode(), 2)
+        assert rejected["id"] == bad_input["id"] and rejected["error"]["code"] == "invalid_input"
         bad = dict(requests[0], protocol=2)
         assert call(cmd, json.dumps(bad).encode(), 2)["error"]["code"] == "unsupported_protocol"
         cold = []

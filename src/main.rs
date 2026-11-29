@@ -83,7 +83,17 @@ fn response(args: &[String]) -> (Value, u8) {
     }
     let req: Request = match serde_json::from_slice(&data) {
         Ok(r) => r,
-        Err(e) => return fail("invalid_input", e.to_string()),
+        Err(e) if e.is_syntax() || e.is_eof() => return fail("invalid_json", e.to_string()),
+        Err(e) => {
+            let (mut reply, status) = fail("invalid_input", e.to_string());
+            // A well-formed envelope can still have an invalid payload.
+            if let Ok(value) = serde_json::from_slice::<Value>(&data)
+                && let Some(id) = value.get("id").and_then(Value::as_str)
+            {
+                reply["id"] = Value::String(id.to_owned());
+            }
+            return (reply, status);
+        }
     };
     let id = req.id.clone();
     let (mut reply, status) = match api(req) {
@@ -97,7 +107,14 @@ fn response(args: &[String]) -> (Value, u8) {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        eprintln!("Scoper command arguments must be UTF-8");
+        return ExitCode::from(2);
+    };
     if args.is_empty() || args == ["--help"] {
         println!("scoper version [--json]\nscoper api --protocol 1 < request.json");
         return ExitCode::SUCCESS;
@@ -105,6 +122,10 @@ fn main() -> ExitCode {
     if args == ["version"] {
         println!("scoper {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
+    }
+    if args.first().is_none_or(|arg| arg != "api") && !args.iter().any(|arg| arg == "--json") {
+        eprintln!("Unknown command. Run scoper --help for usage.");
+        return ExitCode::from(2);
     }
     let (reply, status) = response(&args);
     if writeln!(io::stdout().lock(), "{reply}").is_err() {
