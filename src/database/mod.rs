@@ -121,7 +121,7 @@ fn discover(root: &str, settings: &Value, saved: Option<&str>) -> Result<Selecti
     })
 }
 
-fn cache() -> Result<PathBuf> {
+pub fn cache() -> Result<PathBuf> {
     let value = |key| env::var_os(key).map(PathBuf::from);
     let base = value("SCOPER_CACHE_DIR")
         .or_else(|| {

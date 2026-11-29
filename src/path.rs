@@ -197,17 +197,21 @@ fn long_spelling(path: &str) -> Option<String> {
 }
 
 pub(crate) fn relative<'a>(path: &'a str, base: &str) -> Option<&'a str> {
+    std::str::from_utf8(relative_bytes(path.as_bytes(), base.as_bytes())?).ok()
+}
+
+pub(crate) fn relative_bytes<'a>(path: &'a [u8], base: &[u8]) -> Option<&'a [u8]> {
     if base.is_empty() {
         return None;
     }
     if path == base {
-        return Some(".");
+        return Some(b".");
     }
     let rest = path.strip_prefix(base)?;
-    if base.ends_with('/') {
+    if base.ends_with(b"/") {
         Some(rest)
     } else {
-        rest.strip_prefix('/')
+        rest.strip_prefix(b"/")
     }
 }
 

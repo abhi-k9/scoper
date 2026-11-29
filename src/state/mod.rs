@@ -1,5 +1,6 @@
 //! Opt-in state transactions and explicit legacy-store cutover.
 mod config;
+mod patterns;
 mod storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -71,6 +72,17 @@ pub const OPERATIONS: &[&str] = &[
     "database.prepare",
     "database.select",
     "database.clear",
+    "scope.list",
+    "scope.show",
+    "include.list",
+    "exclude.list",
+    "config.export",
+    "include.add",
+    "include.remove",
+    "include.clear",
+    "exclude.clear",
+    "exclude.add",
+    "exclude.remove",
     "project.info",
     "state.read",
     "state.replace",
@@ -111,7 +123,12 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
     let migration = matches!(op, "state.plan" | "state.migrate" | "state.rollback");
     let mutating = !matches!(
         op,
-        "state.plan"
+        "scope.list"
+            | "scope.show"
+            | "include.list"
+            | "exclude.list"
+            | "config.export"
+            | "state.plan"
             | "state.read"
             | "project.info"
             | "database.list"
@@ -263,7 +280,63 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
         write(&marker_path, &serde_json::to_vec(&marker).unwrap())?;
         return Ok(json!({"active":marker.active}));
     }
+    let mut outcomes = None;
     match op {
+        "scope.list" | "scope.show" | "include.list" | "exclude.list" | "config.export" => {
+            let active = state["active"].as_str().unwrap();
+            let scopes = state["scopes"].as_object().unwrap();
+            if op == "scope.show" {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Show {
+                    name: Option<String>,
+                }
+                let show: Show = decode(input)?;
+                let name = show.name.as_deref().unwrap_or(active);
+                return Ok(
+                    json!({"name":name,"definition":scopes.get(name).ok_or(invalid("unknown scope"))?,"version":token}),
+                );
+            }
+            decode::<Empty>(input)?;
+            if op == "scope.list" {
+                return Ok(
+                    json!({"names":scopes.keys().collect::<Vec<_>>(),"active":active,"enabled":state["enabled"],"version":token}),
+                );
+            }
+            if op == "config.export" {
+                let mut exported =
+                    json!({"version":1,"active":active,"enabled":state["enabled"],"scopes":{}});
+                for (name, scope) in scopes {
+                    exported["scopes"][name] =
+                        json!({"include":scope["include"],"exclude":scope["exclude"]});
+                }
+                if let Some(doc) = project {
+                    let doc: Value =
+                        serde_json::from_slice(&doc).map_err(|e| invalid(&e.to_string()))?;
+                    if let Some(settings) = doc.get("settings") {
+                        exported["settings"] = settings.clone();
+                    }
+                }
+                let encoded = serde_json::to_vec(&exported).unwrap();
+                if encoded.len() > 1 << 20 {
+                    return Err(invalid("export exceeds project configuration limit"));
+                }
+                config::seed(Some(&encoded))?;
+                return Ok(exported);
+            }
+            let kind = op.split_once('.').unwrap().0;
+            return Ok(json!({"items":scopes[active][kind],"version":token}));
+        }
+        "exclude.clear" | "include.add" | "include.remove" | "include.clear" | "exclude.add"
+        | "exclude.remove" => {
+            let name = state["active"].as_str().unwrap().to_owned();
+            outcomes = Some(patterns::edit(
+                &root,
+                op,
+                input,
+                &mut state["scopes"][&name],
+            )?);
+        }
         "database.prepare" | "database.list" | "database.current" => {
             let mut result =
                 crate::database::operation(&root, op, input, &state, project.as_deref())?;
@@ -350,5 +423,9 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
         return Err(invalid("state exceeds size limit"));
     }
     write(file, &encoded)?;
-    Ok(json!({"state":state,"version":version(Some(&encoded)),"persisted":true}))
+    let mut result = json!({"state":state,"version":version(Some(&encoded)),"persisted":true});
+    if let Some(items) = outcomes {
+        result["items"] = json!(items);
+    }
+    Ok(result)
 }

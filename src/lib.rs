@@ -3,7 +3,7 @@ mod glob;
 mod path;
 
 use glob::{Glob, GlobError};
-use path::{Aliases, absolute, has_glob, literal_root, normalize, relative, resolve};
+use path::{Aliases, absolute, has_glob, literal_root, normalize, resolve};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -50,9 +50,10 @@ struct Exclude {
     descendants: bool,
 }
 
-fn prefixes(s: &str) -> impl Iterator<Item = &str> {
-    s.match_indices('/')
-        .filter(|(i, _)| *i != 0)
+fn prefixes(s: &[u8]) -> impl Iterator<Item = &[u8]> {
+    s.iter()
+        .enumerate()
+        .filter(|(i, b)| *i != 0 && **b == b'/')
         .map(|(i, _)| &s[..i])
         .chain(Some(s))
 }
@@ -98,9 +99,9 @@ impl Exclude {
         })
     }
 
-    fn matches(&self, abs: &str, rel: &str) -> bool {
+    fn matches(&self, abs: &[u8], rel: &[u8]) -> bool {
         match self.base {
-            Base::Component => rel.split('/').any(|s| self.pattern.matches(s)),
+            Base::Component => rel.split(|b| *b == b'/').any(|s| self.pattern.matches(s)),
             Base::Relative => prefixes(rel).any(|s| self.pattern.matches(s)),
             Base::Absolute => prefixes(abs).any(|s| self.pattern.matches(s)),
             Base::Anchored => {
@@ -197,15 +198,25 @@ impl Matcher {
         let abs = self
             .aliases
             .key(resolve(candidate, &self.root, self.windows), self.windows);
-        let project = relative(&abs, &self.root_key);
-        let allowed = |rel: &str| !self.excludes.iter().any(|ex| ex.matches(&abs, rel));
+        self.matches_absolute_bytes(abs.as_bytes())
+    }
+
+    /// A lexically normalized absolute path. Walkers on Unix can carry raw
+    /// filename bytes all the way through the compiled scope predicate.
+    pub fn matches_absolute_bytes(&self, abs: &[u8]) -> bool {
+        use path::relative_bytes;
+        if !self.restricted() {
+            return true;
+        }
+        let project = relative_bytes(abs, self.root_key.as_bytes());
+        let allowed = |rel: &[u8]| !self.excludes.iter().any(|ex| ex.matches(abs, rel));
         if self.includes.is_empty() {
-            return allowed(project.unwrap_or(&abs));
+            return allowed(project.unwrap_or(abs));
         }
         let mut admitted = false;
         for include in &self.includes {
-            let literal = relative(&abs, &include.literal);
-            let by_glob = include.pattern.as_ref().is_some_and(|p| p.matches(&abs));
+            let literal = relative_bytes(abs, include.literal.as_bytes());
+            let by_glob = include.pattern.as_ref().is_some_and(|p| p.matches(abs));
             if literal.is_none() && !by_glob {
                 continue;
             }
@@ -216,7 +227,8 @@ impl Matcher {
                 return allowed(rel);
             }
             if literal.is_some_and(|rel| !allowed(rel))
-                || (by_glob && !allowed(relative(&abs, &include.region).unwrap_or(&abs)))
+                || (by_glob
+                    && !allowed(relative_bytes(abs, include.region.as_bytes()).unwrap_or(abs)))
             {
                 return false;
             }
@@ -233,27 +245,81 @@ impl Matcher {
         let abs = self
             .aliases
             .key(resolve(candidate, &self.root, self.windows), self.windows);
-        let Some(rel) = relative(&abs, &self.root_key) else {
+        self.excluded_absolute_bytes(abs.as_bytes())
+    }
+
+    fn excluded_absolute_bytes(&self, abs: &[u8]) -> bool {
+        use path::relative_bytes;
+        if !self.restricted() {
+            return false;
+        }
+        let Some(rel) = relative_bytes(abs, self.root_key.as_bytes()) else {
             return false;
         };
-        if rel == "." {
+        if rel == b"." {
             return false;
         }
-        if self.excludes.iter().any(|e| e.matches(&abs, rel)) {
+        if self.excludes.iter().any(|e| e.matches(abs, rel)) {
             return true;
         }
-        if self
-            .excludes
-            .iter()
-            .any(|e| e.descendants && e.matches(&format!("{abs}/"), &format!("{rel}/")))
-        {
-            return true;
+        if self.excludes.iter().any(|e| e.descendants) {
+            let absolute_directory = [abs, b"/"].concat();
+            let relative_directory = [rel, b"/"].concat();
+            if self
+                .excludes
+                .iter()
+                .any(|e| e.descendants && e.matches(&absolute_directory, &relative_directory))
+            {
+                return true;
+            }
         }
         !self.includes.is_empty()
-            && !self
-                .includes
-                .iter()
-                .any(|i| relative(&i.region, &abs).is_some() || relative(&abs, &i.region).is_some())
+            && !self.includes.iter().any(|i| {
+                let region = i.region.as_bytes();
+                relative_bytes(region, abs).is_some() || relative_bytes(abs, region).is_some()
+            })
+    }
+
+    /// Lossless wire-path predicate. Unix byte paths share the same lexical
+    /// scope rules as strings and are never opened by this operation.
+    pub fn test_bytes(&self, path: &[u8], directory: bool) -> Result<bool, String> {
+        if let Ok(text) = std::str::from_utf8(path) {
+            validate_path(text)?;
+            return Ok(if directory {
+                self.excluded_directory(text)
+            } else {
+                self.matches(text)
+            });
+        }
+        if self.windows || path.is_empty() || path.contains(&0) {
+            return Err("invalid native path bytes".into());
+        }
+        let absolute = if path.starts_with(b"/") {
+            path.to_vec()
+        } else {
+            [self.root.as_bytes(), b"/", path].concat()
+        };
+        let mut components = Vec::new();
+        for part in absolute.split(|b| *b == b'/') {
+            match part {
+                b"" | b"." => {}
+                b".." => {
+                    components.pop();
+                }
+                s => components.push(s),
+            }
+        }
+        let mut key = if absolute.starts_with(b"//") && !absolute.starts_with(b"///") {
+            b"//".to_vec()
+        } else {
+            b"/".to_vec()
+        };
+        key.extend(components.join(&b'/'));
+        Ok(if directory {
+            self.excluded_absolute_bytes(&key)
+        } else {
+            self.matches_absolute_bytes(&key)
+        })
     }
 
     /// Capture usable lexical roots without walking the tree or expanding globs.

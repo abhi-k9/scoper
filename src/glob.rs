@@ -233,7 +233,7 @@ fn segment_matches(tokens: &[Token], bytes: &[u8]) -> bool {
     }
 }
 
-fn branch_matches(branch: &[Segment], parts: &[&str]) -> bool {
+fn branch_matches(branch: &[Segment], parts: &[&[u8]]) -> bool {
     let (mut p, mut i) = (0, 0);
     let mut retry = None;
     loop {
@@ -249,7 +249,7 @@ fn branch_matches(branch: &[Segment], parts: &[&str]) -> bool {
                 retry = Some((p, i));
             }
             Some(Segment::Pattern(tokens))
-                if i < parts.len() && segment_matches(tokens, parts[i].as_bytes()) =>
+                if i < parts.len() && segment_matches(tokens, parts[i]) =>
             {
                 p += 1;
                 i += 1;
@@ -304,8 +304,8 @@ impl Glob {
         Ok(Self(branches))
     }
 
-    pub(crate) fn matches(&self, path: &str) -> bool {
-        let parts: Vec<_> = path.split('/').collect();
+    pub(crate) fn matches(&self, path: &[u8]) -> bool {
+        let parts: Vec<_> = path.split(|b| *b == b'/').collect();
         self.0.iter().any(|branch| branch_matches(branch, &parts))
     }
 }
@@ -325,13 +325,17 @@ mod tests {
             ("a/**", "a/"),
         ] {
             assert!(
-                Glob::new(p, &mut (1024 * 1024)).unwrap().matches(s),
+                Glob::new(p, &mut (1024 * 1024))
+                    .unwrap()
+                    .matches(s.as_bytes()),
                 "{p} {s}"
             );
         }
         for (p, s) in [("?", "é"), ("[!a]", "é"), ("a/**", "a"), ("a*", "a/b")] {
             assert!(
-                !Glob::new(p, &mut (1024 * 1024)).unwrap().matches(s),
+                !Glob::new(p, &mut (1024 * 1024))
+                    .unwrap()
+                    .matches(s.as_bytes()),
                 "{p} {s}"
             );
         }
