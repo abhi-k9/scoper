@@ -521,6 +521,7 @@ name = "scoper-nvim"
 version = "0.1.0"
 dependencies = [
  "scoper",
+ "serde",
  "serde_json",
 ]
 

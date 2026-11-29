@@ -132,3 +132,61 @@ pub unsafe extern "C" fn scoper_cdb_free_v1(ptr: *mut std::ffi::c_char) {
         drop(unsafe { std::ffi::CString::from_raw(ptr) });
     }
 }
+
+/// Synchronous state transactions for the editor's trusted, local store.
+/// # Safety
+/// The input buffer must cover len bytes. Free the returned string once with
+/// scoper_state_free_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoper_state_v1(input: *const u8, len: usize) -> *mut std::ffi::c_char {
+    use serde_json::{Value, json};
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        project_root: String,
+        legacy_dir: std::path::PathBuf,
+        op: String,
+        input: Value,
+        if_version: Option<String>,
+    }
+    let outcome = catch_unwind(|| {
+        if len > 1024 * 1024 {
+            return Err(("request_too_large", "request exceeds 1 MiB".into()));
+        }
+        let raw = unsafe { text(input, len) }.map_err(|s| ("invalid_input", s))?;
+        let r: Request = serde_json::from_str(raw).map_err(|e| ("invalid_input", e.to_string()))?;
+        if !matches!(
+            r.op.as_str(),
+            "state.read" | "state.replace" | "state.recovery-plan" | "state.recover"
+        ) {
+            return Err((
+                "unsupported_operation",
+                "expected an editor state operation".into(),
+            ));
+        }
+        scoper::state::execute_with_legacy_dir(
+            &r.project_root,
+            &r.op,
+            r.input,
+            r.if_version.as_deref(),
+            Some(r.legacy_dir),
+        )
+    })
+    .unwrap_or_else(|_| Err(("io_error", "state transaction failed".into())));
+    let reply = match outcome {
+        Ok(result) => json!({"result": result}),
+        Err((code, message)) => json!({"error": {"code":code,"message":message}}),
+    };
+    std::ffi::CString::new(reply.to_string())
+        .unwrap()
+        .into_raw()
+}
+
+/// # Safety
+/// ptr must be null or a live string returned by scoper_state_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoper_state_free_v1(ptr: *mut std::ffi::c_char) {
+    if !ptr.is_null() {
+        drop(unsafe { std::ffi::CString::from_raw(ptr) });
+    }
+}

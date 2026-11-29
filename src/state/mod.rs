@@ -101,6 +101,24 @@ pub const OPERATIONS: &[&str] = &[
 ];
 
 pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Result<Value> {
+    execute_with_legacy_dir(root, op, input, expected, dir("SCOPER_LEGACY_DIR")?)
+}
+
+/// An embedded editor supplies its per-instance data directory without changing
+/// the process environment. Transactions use the same locks and version tokens.
+pub fn execute_with_legacy_dir(
+    root: &str,
+    op: &str,
+    input: Value,
+    expected: Option<&str>,
+    legacy_dir: Option<PathBuf>,
+) -> Result<Value> {
+    if legacy_dir
+        .as_ref()
+        .is_some_and(|p| !p.is_absolute() || p.to_str().is_none())
+    {
+        return Err(invalid("legacy directory must be an absolute UTF-8 path"));
+    }
     if !input.is_object() {
         return Err(invalid("operation input must be an object"));
     }
@@ -117,7 +135,6 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
     let key = crate::path::Aliases::default().key(root.clone(), cfg!(windows));
     let name = format!("{}.json", &hash(key.as_bytes())[..16]);
     let target = portable()?.join(&name);
-    let legacy_dir = dir("SCOPER_LEGACY_DIR")?;
     // Matcher identities expand Windows short names. The Neovim store hashes
     // the normalized cwd spelling directly, including any 8.3 components.
     let legacy_key = if cfg!(windows) {

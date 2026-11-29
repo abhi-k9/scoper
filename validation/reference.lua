@@ -15,7 +15,9 @@ end
 local path = require("scoper.path")
 local root = path.normalize(project)
 -- Legacy manual integration keeps real clients out of the measurement.
-scoper.setup({ project = { root = root } })
+local backend = arg[5] and { mode = arg[5], executable = arg[6], library = arg[7] } or nil
+scoper.setup({ project = { root = root }, backend = backend })
+if backend then assert(require("scoper.backend").name == backend.mode) end
 assert(path.key(scoper.snapshot().root) == path.key(root))
 assert(not scoper.snapshot().enabled)
 local selection = require("scoper.database").resolve(root, {}, {}, false)
