@@ -8,6 +8,12 @@ for _, kind in ipairs({ "DATA", "CACHE", "STATE", "CONFIG" }) do
   vim.env["XDG_" .. kind .. "_HOME"] = temp .. "/" .. kind
 end
 vim.opt.runtimepath:prepend(plugin)
+if arg[3] then
+  vim.opt.runtimepath:prepend(arg[3])
+  require("scoper.database_worker").install(assert(arg[4]))
+  -- A synchronous fallback would hide a broken native-worker integration.
+  require("scoper.cdb").run = function() error("unexpected legacy cold worker") end
+end
 local root = temp .. "/project"
 local src = root .. "/src/test.cpp"
 local cwd = vim.fn.getcwd()

@@ -41,6 +41,14 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal
       - run: cargo +1.100.1 test --workspace --locked
       - run: cargo +1.100.1 build --workspace --locked --release
+      - run: python validation/database.py target/release/${{ matrix.cli }}
+      - name: Compare cold database workers and verify warm reuse
+        run: python validation/database_bench.py reference target/release/${{ matrix.library }} 128 2
+      - name: Exercise real clangd with the native worker
+        if: runner.os == 'Linux'
+        run: |
+          command -v clangd || (sudo apt-get update && sudo apt-get install -y clangd)
+          nvim --headless --noplugin -i NONE -u NONE -l validation/clangd.lua "$PWD/reference/scoper.nvim" "$(command -v clangd)" "$PWD/adapters/neovim" "$PWD/target/release/${{ matrix.library }}"
       - run: python validation/state.py target/release/${{ matrix.cli }} reference
       - run: >
           python validation/portable.py target/release/${{ matrix.cli }} reference

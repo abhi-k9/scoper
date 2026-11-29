@@ -89,3 +89,46 @@ pub unsafe extern "C" fn scoper_matcher_free(handle: *mut c_void) {
         drop(unsafe { Box::from_raw(handle.cast::<Matcher>()) });
     }
 }
+
+/// # Safety
+/// The buffer must be readable for len bytes. Release the returned UTF-8 JSON
+/// string with scoper_cdb_free_v1 exactly once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoper_cdb_prepare_v1(
+    input: *const u8,
+    len: usize,
+) -> *mut std::ffi::c_char {
+    use serde_json::{Value, json};
+    let result = catch_unwind(|| -> Result<Value, String> {
+        if len > 1024 * 1024 {
+            return Err("worker request exceeds 1 MiB".into());
+        }
+        let v: Value =
+            serde_json::from_str(unsafe { text(input, len) }?).map_err(|e| e.to_string())?;
+        let field = |k: &str| v[k].as_str().ok_or_else(|| format!("missing {k}"));
+        let snapshot = v
+            .get("snapshot")
+            .map(|s| serde_json::from_value(s.clone()))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        scoper::database::captured(field("root")?, field("source")?, field("cache")?, snapshot)
+            .map_err(|(code, s)| format!("{code}: {s}"))
+    })
+    .unwrap_or_else(|_| Err("worker panicked".into()));
+    let reply = match result {
+        Ok(result) => json!({"result":result}),
+        Err(e) => json!({"error":e}),
+    };
+    std::ffi::CString::new(reply.to_string())
+        .unwrap()
+        .into_raw()
+}
+
+/// # Safety
+/// ptr must be a live string returned by scoper_cdb_prepare_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoper_cdb_free_v1(ptr: *mut std::ffi::c_char) {
+    if !ptr.is_null() {
+        drop(unsafe { std::ffi::CString::from_raw(ptr) });
+    }
+}
