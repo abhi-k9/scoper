@@ -137,7 +137,7 @@ fn version() -> Value {
         .into_iter()
         .chain(scoper::state::OPERATIONS.iter().copied())
         .collect::<Vec<_>>();
-    json!({"version":env!("CARGO_PKG_VERSION"),"protocols":[1],"capabilities":capabilities,"stream_commands":["files","grep"]})
+    json!({"version":env!("CARGO_PKG_VERSION"),"protocols":[1],"capabilities":capabilities,"state_replace_options":["editor_fields_only"],"stream_commands":["files","grep"]})
 }
 fn exit_status(code: &str) -> u8 {
     match code {
