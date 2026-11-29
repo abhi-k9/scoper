@@ -58,7 +58,8 @@ fn private_dir(path: &Path) -> Result<()> {
         dirs.mode(0o700);
     }
     dirs.create(path).map_err(ioerr)?;
-    if !fs::symlink_metadata(path).map_err(ioerr)?.is_dir() {
+    let meta = fs::symlink_metadata(path).map_err(ioerr)?;
+    if !meta.is_dir() || redirected(&meta) {
         return Err(("io_error", "expected a private cache directory".into()));
     }
     Ok(())
@@ -220,6 +221,54 @@ fn stream<R: BufRead, W: Write>(
     Ok((kept, total))
 }
 
+// Only repair a regular object in the digest directory. The advisory lock
+// lives at a stable name: replacing the database must not replace its lock.
+fn cached_file(path: &Path, lock: bool) -> Result<File> {
+    let mut open = OpenOptions::new();
+    open.read(true);
+    if lock {
+        open.write(true).create(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = open.open(path).map_err(ioerr)?;
+    let meta = file.metadata().map_err(ioerr)?;
+    if !meta.is_file() || redirected(&meta) {
+        return Err(("cache_corrupt", "expected a regular cache file".into()));
+    }
+    Ok(file)
+}
+
+fn redirected(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes()
+            & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+            != 0
+    }
+    #[cfg(not(windows))]
+    meta.file_type().is_symlink()
+}
+
+fn matches_object(path: &Path, hash: &str, size: u64) -> Result<bool> {
+    let meta = fs::symlink_metadata(path).map_err(ioerr)?;
+    if !meta.is_file() || redirected(&meta) {
+        return Err(("cache_corrupt", "cache object is not a regular file".into()));
+    }
+    let mut file = cached_file(path, false)?;
+    Ok(file.metadata().map_err(ioerr)?.len() == size && digest(&mut file)? == hash)
+}
+
 pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Result<Value> {
     let file = regular(cc)?;
     let started = file.metadata().map_err(ioerr)?;
@@ -275,13 +324,27 @@ pub(super) fn publish(cc: &Path, cache: &Path, matcher: Option<&Matcher>) -> Res
     match tmp.persist_noclobber(&object) {
         Ok(_) => {}
         Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
-            if !fs::symlink_metadata(&object).map_err(ioerr)?.is_file()
-                || digest(&mut regular(&object)?)? != digest_id
-            {
-                return Err((
-                    "cache_corrupt",
-                    "cached database failed digest verification".into(),
-                ));
+            let tmp = e.file;
+            let size = tmp.as_file().metadata().map_err(ioerr)?.len();
+            if !matches_object(&object, &digest_id, size)? {
+                let lock = cached_file(&directory.join(".repair.lock"), true)?;
+                lock.lock().map_err(ioerr)?;
+                if !matches_object(&object, &digest_id, size)? {
+                    if same_file::Handle::from_path(&object).map_err(ioerr)? == identity {
+                        return Err((
+                            "cache_corrupt",
+                            "cache object aliases compilation source".into(),
+                        ));
+                    }
+                    current()?;
+                    tmp.persist(&object).map_err(|e| ioerr(e.error))?;
+                    if !matches_object(&object, &digest_id, size)? {
+                        return Err((
+                            "cache_corrupt",
+                            "repaired database failed verification".into(),
+                        ));
+                    }
+                }
             }
         }
         Err(e) => return Err(ioerr(e.error)),
