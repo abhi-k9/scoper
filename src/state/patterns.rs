@@ -43,12 +43,8 @@ pub(super) fn edit(root: &str, op: &str, input: Value, scope: &mut Value) -> Res
             (item.clone(), false)
         };
         let changed = if action == "add" {
-            if kind == "exclude" {
-                if item.trim().is_empty() {
-                    return Err(invalid("empty exclude pattern"));
-                }
-                crate::Exclude::new(&item, windows, &aliases, &mut (4 * 1024 * 1024))
-                    .map_err(|e| invalid(&e))?;
+            if kind == "exclude" && item.trim().is_empty() {
+                return Err(invalid("empty exclude pattern"));
             }
             if keys.insert(key) {
                 list.push(stored.clone());
@@ -68,5 +64,20 @@ pub(super) fn edit(root: &str, op: &str, input: Value, scope: &mut Value) -> Res
         return Err(invalid("scope list exceeds 4096 entries"));
     }
     scope[kind] = json!(list);
+    if action == "add" {
+        let definition = crate::Definition {
+            include: decode(scope["include"].clone())?,
+            exclude: decode(scope["exclude"].clone())?,
+        };
+        crate::Matcher::compile(
+            root,
+            crate::Snapshot {
+                scope: None,
+                enabled: true,
+                definition,
+            },
+        )
+        .map_err(|e| invalid(&e))?;
+    }
     Ok(outcomes)
 }

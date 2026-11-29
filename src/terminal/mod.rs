@@ -286,6 +286,12 @@ fn ui(cli: &Cli, v: &Value, out: &mut dyn Write) -> io::Result<()> {
                 name.as_str().unwrap()
             )?;
         }
+    } else if v["persisted"] == true && matches!(cli.command, Command::Database { .. }) {
+        if let Some(path) = v["state"]["database_path"].as_str() {
+            writeln!(out, "Selected {path}")?;
+        } else {
+            writeln!(out, "Cleared the saved database selection")?;
+        }
     } else if v["persisted"] == true {
         if let Some(items) = v["items"].as_array() {
             for item in items {
@@ -327,15 +333,23 @@ fn ui(cli: &Cli, v: &Value, out: &mut dyn Write) -> io::Result<()> {
 fn run(cli: &Cli, out: &mut dyn Write) -> Result<u8> {
     match &cli.command {
         Command::Api { protocol } => {
-            let (v, status) =
-                super::response(&["api".into(), "--protocol".into(), protocol.to_string()]);
+            let (v, status) = super::response(*protocol);
             writeln!(out, "{v}").map_err(ioerr)?;
             Ok(status)
         }
         Command::Completion { shell } => {
             let mut script = Vec::new();
             clap_complete::generate(*shell, &mut Cli::command(), "scoper", &mut script);
-            out.write_all(&script).map_err(ioerr)?;
+            if cli.json {
+                ui(
+                    cli,
+                    &json!(String::from_utf8(script).map_err(invalid)?),
+                    out,
+                )
+                .map_err(ioerr)?;
+            } else {
+                out.write_all(&script).map_err(ioerr)?;
+            }
             Ok(0)
         }
         Command::Files { walk, null } => search::run(cli, walk, None, *null, out),
@@ -367,16 +381,27 @@ fn run(cli: &Cli, out: &mut dyn Write) -> Result<u8> {
 
 pub fn entry() -> u8 {
     let args: Vec<_> = std::env::args_os().collect();
+    if args.len() == 1 {
+        let _ = Cli::command().print_help();
+        return 0;
+    }
     let options = &args[..args.iter().position(|a| a == "--").unwrap_or(args.len())];
-    let jsonl = options.iter().any(|a| a == "--jsonl");
-    let machine =
+    let mut jsonl = options.iter().any(|a| a == "--jsonl");
+    let mut machine =
         options.iter().any(|a| a == "--json") || options.get(1).is_some_and(|s| s == "api");
     let mut out = io::stdout().lock();
     let err = match Cli::try_parse_from(args) {
-        Ok(cli) => match run(&cli, &mut out) {
-            Ok(status) => return status,
-            Err(err) => err,
-        },
+        Ok(cli) => {
+            machine = cli.json || matches!(cli.command, Command::Api { .. });
+            jsonl = match &cli.command {
+                Command::Files { walk, .. } | Command::Grep { walk, .. } => walk.jsonl,
+                _ => false,
+            };
+            match run(&cli, &mut out) {
+                Ok(status) => return status,
+                Err(err) => err,
+            }
+        }
         Err(e) if e.use_stderr() && (machine || jsonl) => ("usage", e.to_string()),
         Err(e) => {
             let code = e.exit_code() as u8;

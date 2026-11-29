@@ -112,6 +112,18 @@ def exercise(base):
             else:
                 proc.stdout.close()
                 assert proc.wait(10)!=0
+    # An editor changing scopes cannot retarget an already-running search.
+    with subprocess.Popen([*prefix,"grep","needle","--jsonl"],env=env,stdout=subprocess.PIPE) as proc:
+        assert json.loads(proc.stdout.readline())["type"]=="header"
+        result("scope","create","new")
+        result("include","add","absent")
+        p = json.loads(proc.stdout.readline())
+        assert p["type"]=="match"
+        for frame in proc.stdout:
+            last=json.loads(frame)
+        assert proc.wait(10)==0 and last=={"type":"summary","count":60000}
+    assert json.loads(call("files","--json",code=4))["error"]["code"]=="missing_source"
+    result("scope","select","work")
     big.write_bytes(b"needle\n"+b"x"*(17<<20)+b"\n")
     failed=call("grep","needle","--jsonl",code=5)
     assert json.loads(failed.splitlines()[-1])["type"]=="error" and b'"type":"summary"' not in failed

@@ -83,17 +83,14 @@ fn api(req: Request) -> Result<Value, (&'static str, String)> {
     }
 }
 
-fn response(args: &[String]) -> (Value, u8) {
+fn response(protocol: u32) -> (Value, u8) {
     let fail = |code, msg: String| {
         (
             json!({"protocol":1,"ok":false,"error":{"code":code,"message":msg}}),
             2,
         )
     };
-    if args.len() != 3 || args[..2] != ["api", "--protocol"] {
-        return fail("usage", "expected api --protocol 1".into());
-    }
-    if args[2] != "1" {
+    if protocol != 1 {
         return fail("unsupported_protocol", "expected protocol 1".into());
     }
     let mut data = Vec::new();

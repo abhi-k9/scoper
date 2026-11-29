@@ -58,3 +58,7 @@ State-derived writes can carry a top-level if_version, also available as --if-ve
 ## Building and packaging
 
 From a source checkout run cargo build --release --workspace --locked. Populate the dependency cache with cargo fetch --locked on the build machine, or provision equivalent vendored sources. A build with the sources already available accepts --offline. Run python packaging/archive.py target/release/scoper dist (use scoper.exe on Windows) to create the native CLI archive, checksum, completions and third-party notices. The CI artifact for each runner contains these files. These development archives package the standalone CLI. The matched Neovim bundle and release-platform installation checks belong to Stage 6.
+
+### Local Linux measurements
+
+On a 4,096-file fixture, the active scope selected 2,048 single-line files under one included directory. Each of 25 release-binary runs validated its output count. Median / p95 wall time including process startup was 2.63 / 3.78 ms for version --json, 7.06 / 9.06 ms for files --null, and 37.96 / 60.23 ms for literal grep with 2,048 matching lines. Filesystem caching and storage affect these numbers. The archive contract tests cover behavior on all three native CI platforms.

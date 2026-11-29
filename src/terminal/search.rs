@@ -9,7 +9,7 @@ use ignore::WalkBuilder;
 use std::{
     collections::HashSet,
     fs::File,
-    io::{self, Seek},
+    io::{self, BufWriter, Seek},
     path::{Path, PathBuf},
 };
 
@@ -56,17 +56,23 @@ struct Output<'a> {
     out: &'a mut dyn Write,
     jsonl: bool,
     nul: bool,
-    staging: Option<File>,
+    staging: Option<BufWriter<File>>,
     count: u64,
 }
+#[derive(serde::Serialize)]
+struct Span {
+    start: usize,
+    end: usize,
+}
+
 impl Output<'_> {
-    fn record(&mut self, path: &Path, hit: Option<(u64, &[u8], Vec<Value>)>) -> io::Result<()> {
+    fn record(&mut self, path: &Path, hit: Option<(u64, &[u8], Vec<Span>)>) -> io::Result<()> {
         let path = path_bytes(path)?;
         if self.jsonl || self.staging.is_some() {
             let record = match hit {
                 None => json!({"type":"file","path":field(path)}),
                 Some((line, text, spans)) => {
-                    json!({"type":"match","path":field(path),"line":line,"byte_column":spans[0]["start"].as_u64().unwrap()+1,"text":field(text),"spans":spans})
+                    json!({"type":"match","path":field(path),"line":line,"byte_column":spans[0].start+1,"text":field(text),"spans":spans})
                 }
             };
             if let Some(file) = self.staging.as_mut() {
@@ -152,7 +158,7 @@ pub fn run(
         jsonl: walk.jsonl,
         nul,
         staging: if cli.json {
-            Some(tempfile::tempfile().map_err(ioerr)?)
+            Some(BufWriter::new(tempfile::tempfile().map_err(ioerr)?))
         } else {
             None
         },
@@ -185,7 +191,9 @@ pub fn run(
             }
             let allowed = match path.to_str() {
                 Some(s) => matcher.matches(s),
-                None => matcher.matches_absolute_bytes(path_bytes(path).map_err(ioerr)?),
+                None => matcher
+                    .test_bytes(path_bytes(path).map_err(ioerr)?, false)
+                    .map_err(invalid)?,
             };
             if !allowed {
                 continue;
@@ -199,9 +207,16 @@ pub fn run(
                         sinks::Bytes(|line, bytes| {
                             let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
                             let text = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+                            if !output.jsonl && output.staging.is_none() {
+                                output.record(display, Some((line, text, Vec::new())))?;
+                                return Ok(true);
+                            }
                             let mut spans = Vec::new();
                             re.find_iter(text, |m| {
-                                spans.push(json!({"start":m.start(),"end":m.end()}));
+                                spans.push(Span {
+                                    start: m.start(),
+                                    end: m.end(),
+                                });
                                 spans.len() <= 65536
                             })
                             .map_err(io::Error::other)?;
@@ -222,7 +237,8 @@ pub fn run(
             }
         }
     }
-    if let Some(mut file) = output.staging {
+    if let Some(staged) = output.staging {
+        let mut file = staged.into_inner().map_err(|e| ioerr(e.into_error()))?;
         file.rewind().map_err(ioerr)?;
         write!(output.out,"{{\"protocol\":1,\"ok\":true,\"result\":{{\"count\":{},\"store_version\":{},\"items\":[",output.count,read["version"]).map_err(ioerr)?;
         io::copy(&mut file, output.out).map_err(ioerr)?;

@@ -203,7 +203,7 @@ impl Matcher {
 
     /// A lexically normalized absolute path. Walkers on Unix can carry raw
     /// filename bytes all the way through the compiled scope predicate.
-    pub fn matches_absolute_bytes(&self, abs: &[u8]) -> bool {
+    fn matches_absolute_bytes(&self, abs: &[u8]) -> bool {
         use path::relative_bytes;
         if !self.restricted() {
             return true;
@@ -297,7 +297,7 @@ impl Matcher {
         let absolute = if path.starts_with(b"/") {
             path.to_vec()
         } else {
-            [self.root.as_bytes(), b"/", path].concat()
+            [self.root.trim_end_matches('/').as_bytes(), b"/", path].concat()
         };
         let mut components = Vec::new();
         for part in absolute.split(|b| *b == b'/') {
