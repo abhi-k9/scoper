@@ -6,7 +6,7 @@ Run `scoper api --protocol 1` with one JSON document on stdin. Read a snapshot w
 {"protocol":1,"id":"read1","project_root":".","op":"state.read","input":{}}
 ~~~
 
-The result includes the normalized root, state path, full state and an opaque version. A relative root resolves against the subprocess cwd. In Neovim capture the global cwd with `vim.fn.getcwd(-1,-1)`, apply the trusted project-root callback there, and pass the resulting root explicitly. The state backend is opt-in. The installed editor continues to use its existing store.
+The result includes the normalized root, state path, full state, an `exists` flag captured with the bytes, and an opaque version. A relative root resolves against the subprocess cwd. In Neovim capture the global cwd with `vim.fn.getcwd(-1,-1)`, apply the trusted project-root callback there, and pass the resulting root explicitly. The state backend is opt-in. The installed editor continues to use its existing store.
 
 | Operation | Input and behavior |
 |---|---|

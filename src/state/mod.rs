@@ -412,7 +412,9 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
         }
         "state.read" => {
             decode::<Empty>(input)?;
-            return Ok(json!({"project_root":root,"path":file,"state":state,"version":token}));
+            return Ok(
+                json!({"project_root":root,"path":file,"exists":bytes.is_some(),"state":state,"version":token}),
+            );
         }
         _ => return Err(("unsupported_operation", "unknown state operation".into())),
     }

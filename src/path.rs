@@ -215,19 +215,6 @@ pub(crate) fn relative_bytes<'a>(path: &'a [u8], base: &[u8]) -> Option<&'a [u8]
     }
 }
 
-pub(crate) fn literal_root(path: &str) -> &str {
-    if let Some(first) = path.find(['*', '?', '[', '{']) {
-        let pos = path[..first].rfind('/').unwrap_or(0);
-        if pos == 0 || (drive(path) && pos == 2) {
-            &path[..pos + 1]
-        } else {
-            &path[..pos]
-        }
-    } else {
-        path
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +228,5 @@ mod tests {
         );
         assert_eq!(normalize(r"\\?\C:\A\..\b", true), "c:/b");
         assert_eq!(relative("d:/foobar", "d:/foo"), None);
-        assert_eq!(literal_root("d:/**/*.cpp"), "d:/");
     }
 }
