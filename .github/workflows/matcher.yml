@@ -96,3 +96,29 @@ jobs:
               "$GITHUB_WORKSPACE/reference/scoper.nvim" "$GITHUB_WORKSPACE/plenary" \
               "$GITHUB_WORKSPACE/adapters/neovim" "$GITHUB_WORKSPACE/target/release/${{ matrix.library }}" "$spec"
           done
+
+  release:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: conformance
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish verified native archives from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for platform in Linux-X64 macOS-ARM64 Windows-X64; do
+            gh run download "$GITHUB_RUN_ID" --name "scoper-cli-$platform" --dir dist
+          done
+          revision=$(git rev-parse HEAD)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$revision"
+          python3 packaging/verify_release.py dist "$GITHUB_REF_NAME" "$revision"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "Scoper $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
