@@ -1,5 +1,6 @@
 """Verify the archive, unpack it and run the CLI contract from that installation."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -18,4 +19,15 @@ with TemporaryDirectory(prefix="scoper offline install ") as temp:
     assert len(list((install/"completions").iterdir())) == 4
     assert (install/"third-party/packages.json").is_file()
     binary = install/("scoper.exe" if os.name=="nt" else "scoper")
+    if len(sys.argv) == 3:
+        host = Path(sys.argv[2]).resolve()
+        manifest = json.loads((install / "native.json").read_text())
+        library = install / manifest["library"]
+        assert manifest["cli"] == binary.name
+        for artifact in (binary, library):
+            assert hashlib.sha256(artifact.read_bytes()).hexdigest() == manifest["sha256"][artifact.name]
+        for mode in ("legacy", "rust", "missing-cli", "missing-library", "incompatible", "incompatible-abi"):
+            subprocess.run(["nvim", "--headless", "--clean", "-i", "NONE", "-l",
+                            "scoper.nvim/tests/fixtures/portable_backend.lua", mode, binary, library],
+                           cwd=host, check=True, timeout=60)
     subprocess.run([sys.executable,Path(__file__).with_name("cli.py"),binary],check=True)

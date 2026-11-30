@@ -1,6 +1,7 @@
 //! Opt-in state transactions and explicit legacy-store cutover.
 mod config;
 mod patterns;
+mod recovery;
 mod storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -85,6 +86,8 @@ pub const OPERATIONS: &[&str] = &[
     "exclude.remove",
     "project.info",
     "state.read",
+    "state.recovery-plan",
+    "state.recover",
     "state.replace",
     "state.plan",
     "state.migrate",
@@ -98,6 +101,24 @@ pub const OPERATIONS: &[&str] = &[
 ];
 
 pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Result<Value> {
+    execute_with_legacy_dir(root, op, input, expected, dir("SCOPER_LEGACY_DIR")?)
+}
+
+/// An embedded editor supplies its per-instance data directory without changing
+/// the process environment. Transactions use the same locks and version tokens.
+pub fn execute_with_legacy_dir(
+    root: &str,
+    op: &str,
+    input: Value,
+    expected: Option<&str>,
+    legacy_dir: Option<PathBuf>,
+) -> Result<Value> {
+    if legacy_dir
+        .as_ref()
+        .is_some_and(|p| !p.is_absolute() || p.to_str().is_none())
+    {
+        return Err(invalid("legacy directory must be an absolute UTF-8 path"));
+    }
     if !input.is_object() {
         return Err(invalid("operation input must be an object"));
     }
@@ -114,7 +135,6 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
     let key = crate::path::Aliases::default().key(root.clone(), cfg!(windows));
     let name = format!("{}.json", &hash(key.as_bytes())[..16]);
     let target = portable()?.join(&name);
-    let legacy_dir = dir("SCOPER_LEGACY_DIR")?;
     // Matcher identities expand Windows short names. The Neovim store hashes
     // the normalized cwd spelling directly, including any 8.3 components.
     let legacy_key = if cfg!(windows) {
@@ -137,6 +157,7 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
             | "exclude.list"
             | "config.export"
             | "state.plan"
+            | "state.recovery-plan"
             | "state.read"
             | "project.info"
             | "database.list"
@@ -222,11 +243,6 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
             json!({"project_root":root,"config":config,"state_path":file,"migration_active":active}),
         );
     }
-    let mut state = match bytes {
-        Some(b) => serde_json::from_slice(b).map_err(|e| ("corrupt_state", e.to_string()))?,
-        None => fresh,
-    };
-    config::validate(&state)?;
     let version = |bytes: Option<&[u8]>| {
         hash(
             &serde_json::to_vec(&(
@@ -245,6 +261,34 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
             "state changed; retain overlay and reload before retrying",
         ));
     }
+    if matches!(op, "state.recovery-plan" | "state.recover") {
+        let original = bytes.as_deref().ok_or(conflict("store is absent"))?;
+        if op == "state.recover" && expected.is_none() {
+            return Err(invalid("state.recover requires if_version"));
+        }
+        let state = recovery::replacement(original, input, fresh)?;
+        if op == "state.recovery-plan" {
+            return Ok(json!({"path":file,"version":token}));
+        }
+        let encoded = encode(&state)?;
+        let backup = recovery::backup(file, original)?;
+        if read(file, STATE_LIMIT)?.as_deref() != Some(original) {
+            return Err(conflict("store changed since backup"));
+        }
+        write(file, &encoded)?;
+        return Ok(
+            json!({"path":file,"exists":true,"state":state,"version":version(Some(&encoded)),"backup":backup}),
+        );
+    }
+    let mut state: Value = match bytes {
+        Some(b) => serde_json::from_slice(b).map_err(|e| ("corrupt_state", e.to_string()))?,
+        None => fresh.clone(),
+    };
+    if state.as_object().is_some_and(|o| o.is_empty()) {
+        // Historical empty objects are uninitialized stores.
+        state = fresh;
+    }
+    config::validate(&state)?;
     if migration {
         decode::<Empty>(input)?;
         let src = source
@@ -457,15 +501,20 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
         _ => return Err(("unsupported_operation", "unknown state operation".into())),
     }
     state["schema_version"] = json!(1);
-    let mut encoded = serde_json::to_vec(&state).unwrap();
-    encoded.push(b'\n');
-    if encoded.len() as u64 > STATE_LIMIT {
-        return Err(invalid("state exceeds size limit"));
-    }
+    let encoded = encode(&state)?;
     write(file, &encoded)?;
     let mut result = json!({"state":state,"version":version(Some(&encoded)),"persisted":true});
     if let Some(items) = outcomes {
         result["items"] = json!(items);
     }
     Ok(result)
+}
+
+fn encode(state: &Value) -> Result<Vec<u8>> {
+    let mut encoded = serde_json::to_vec(state).unwrap();
+    encoded.push(b'\n');
+    if encoded.len() as u64 > STATE_LIMIT {
+        return Err(invalid("state exceeds size limit"));
+    }
+    Ok(encoded)
 }

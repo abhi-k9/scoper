@@ -141,7 +141,7 @@ fn version() -> Value {
 }
 fn exit_status(code: &str) -> u8 {
     match code {
-        "state_conflict" | "state_busy" | "stale_source" => 3,
+        "state_conflict" | "state_busy" | "cache_busy" | "stale_source" => 3,
         "unsupported_schema" | "missing_source" | "unavailable" | "discovery_limit" => 4,
         "io_error" | "corrupt_state" | "invalid_database" | "cache_corrupt" => 5,
         _ => 2,

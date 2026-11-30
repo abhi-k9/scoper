@@ -14,9 +14,17 @@ The result includes the normalized root, state path, full state, an `exists` fla
 | scope.create, scope.select, scope.delete | Object containing a name. Creation selects the new scope. Deleting the last scope fails. |
 | scope.enable, scope.disable, scope.toggle | Empty object. Toggle requires the top-level if_version from the previous read. |
 | state.replace | Supply the complete edited document as input.state and the original if_version. Use for batched include, exclude and build-choice edits. Editors can pass `input.editor_fields_only: true` to retain opaque document and scope extensions from the versioned source, including arbitrary-precision numbers. |
+| state.recovery-plan | Inspect a damaged store with an empty input object. Returns the effective path and an opaque version for the exact bytes, project configuration and migration state. |
+| state.recover | Supply the plan’s top-level `if_version`. Optional `input.defaults` supplies the editor’s validated machine-local seed. Returns `path`, `exists`, `state`, the new `version` and the absolute `backup` path. |
 | state.plan, state.migrate, state.rollback | Empty object. Plan returns the source, destination, current activation status, version and whether the destination is absent or identical. |
 
 A successful state mutation returns state, version and persisted. A stale precondition or occupied lock returns exit 3. Keep a failed edit and its original version in the editor. After a busy or transient I/O failure retry the same overlay with that version. After a conflict, read the current snapshot, reconcile both edits explicitly, then use its version. A lost subprocess response requires a fresh read before retry. Schema failures return exit 4 and corrupt state returns exit 5. A malformed v1 document requires explicit repair. Missing schema_version is accepted for an otherwise valid legacy state.
+
+## Recovering a damaged store
+
+After a `corrupt_state` read, request `state.recovery-plan`, then submit `state.recover` with the returned token. Both capabilities appear in `version --json`. The transaction acquires the same locks as an ordinary writer, syncs and verifies a unique sibling `.corrupt-*` backup, rechecks the source bytes and atomically installs a valid document. An occupied lock or superseded plan requires a fresh read. If a backup fails, the original stays in place. Keep the returned backup for inspection or manual restoration with clients closed.
+
+An empty file, unreadable JSON text such as `{ not json`, or a top-level array recovers to the project or supplied editor defaults. An empty JSON object represents an uninitialized legacy store. For malformed v1 fields, Scoper retains useful scope entries, string patterns and opaque extensions, including large numbers. Unknown schema versions, partly parsed objects whose schema cannot be established, oversized stores and I/O errors require manual attention. An ordinary state read performs no repair.
 
 ## Store selection and migration
 
