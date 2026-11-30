@@ -36,6 +36,13 @@ Use the same absolute SCOPER_STATE_DIR across clients, or use the platform defau
 
 The Rust writer uses the legacy owner-marked lock directory, a private same-directory temporary file, a file sync and atomic replacement. A terminated writer can leave a lock. Inspect its owner and verify that process has exited on the owning host before removing it. An elapsed timeout alone never authorizes removal. The guarantees cover atomic visibility on local filesystems. Power-loss durability of directory entries, network filesystems and WSL mounts require separate validation.
 
+### Recover a lock left by a terminated writer
+
+1. Read the exact lock directory from the `state_busy` error. With a legacy store configured, a transaction can own both portable and legacy locks. Inspect each separately.
+2. Inspect the single `owner-<host-hash>-<pid>-<sequence>` entry. For a Rust owner, the host hash is the first 16 lowercase hex digits of SHA-256 over the OS hostname bytes. Use the PID on the originating machine and in the writer’s PID namespace. Hostname matches, PID age and lock timestamps alone cannot establish ownership. If the owner is unknown, coordinate with the other clients before proceeding.
+3. Stop all Scoper writers sharing these directories, including editors and CLI jobs, and keep them stopped through recovery. Verify the original owner has exited. Rename only its exact lock directory to an unused sibling name such as `<hash>.json.lock.abandoned-1`. Keep the marker and the JSON store for inspection. Treat unexpected contents as a reason to investigate.
+4. With one client, read the store again, reconcile any pending edit against that snapshot and retry the write. Resume the other clients after the write succeeds.
+
 State files are limited to 16 MiB and project config and protocol requests to 1 MiB. Large stores can use named mutations even when a whole-document request would exceed the limit. The state protocol accepts UTF-8 paths. Picker, clangd and trusted machine-local configuration still belong to their existing integrations. Compilation database publication is Stage 3c.
 
 Run `python validation/state.py target/debug/scoper /path/to/pinned/nvim-config` after building with Cargo. The fixture checks the pinned Neovim writer, stale content with identical timestamps, 16 competing CLI writers, failure/retry of an editor overlay, unsupported schemas, migration replay and rollback after an edit. The matrix runs the same fixture against native release binaries.
