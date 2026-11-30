@@ -105,3 +105,66 @@ impl Drop for Lock {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn killed_writer_requires_offline_lock_recovery() {
+        const CHILD_PATH: &str = "SCOPER_TEST_LOCK_CHILD_PATH";
+        if let Some(path) = std::env::var_os(CHILD_PATH) {
+            let _lock = Lock::acquire(Path::new(&path)).unwrap();
+            // Bound the child's lifetime if the test runner itself is killed.
+            std::thread::sleep(Duration::from_secs(30));
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        write(&path, b"original").unwrap();
+        let lock = path.with_added_extension("lock");
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "state::storage::tests::killed_writer_requires_offline_lock_recovery",
+            ])
+            .env(CHILD_PATH, &path)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !lock.exists() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "writer exited before taking lock"
+            );
+            assert!(Instant::now() < deadline, "writer did not acquire lock");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let owner = fs::read_dir(&lock)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .file_name();
+        assert!(
+            owner
+                .to_string_lossy()
+                .contains(&format!("-{}-", child.id()))
+        );
+        assert!(matches!(Lock::acquire(&path), Err(("state_busy", _))));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(matches!(Lock::acquire(&path), Err(("state_busy", _))));
+        assert!(lock.join(owner).is_file());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+
+        fs::rename(&lock, dir.path().join("confirmed-abandoned.lock")).unwrap();
+        let recovered = Lock::acquire(&path).unwrap();
+        write(&path, b"resumed").unwrap();
+        drop(recovered);
+        assert!(!lock.exists());
+        assert_eq!(fs::read(&path).unwrap(), b"resumed");
+    }
+}

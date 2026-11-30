@@ -101,6 +101,19 @@ def exercise(base):
     alternate.write_bytes(original)
     call("database.select", {"path":str(alternate)})
     assert prepare()["kept"] == 4
+    # Changing only the order of keys changes the identity of the emitted bytes.
+    before = prepare()
+    preserved = (Path(before["directory"]) / name).read_bytes()
+    reordered = json.dumps(dict(reversed(list(entry.items()))), indent=1).encode()
+    alternate.write_bytes(original.replace(raw, reordered))
+    after = prepare()
+    emitted = (Path(after["directory"]) / name).read_bytes()
+    assert emitted == preserved.replace(raw, reordered)
+    assert json.loads(emitted) == json.loads(preserved)
+    assert after["digest"] == hashlib.sha256(emitted).hexdigest() != before["digest"]
+    assert after["directory"] != before["directory"]
+    assert (Path(before["directory"]) / name).read_bytes() == preserved
+    assert src.read_bytes() == original
     for malformed in [original[:-1]+b',{}]', b'[{"file":"outside","directory":".","command":"cc"}]',
                       b"[] false", b"[null]", b"[,]", b"["+raw+b",]"]:
         alternate.write_bytes(malformed)
