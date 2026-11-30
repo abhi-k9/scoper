@@ -3,7 +3,7 @@ mod glob;
 mod path;
 
 use glob::{Glob, GlobError};
-use path::{Aliases, absolute, has_glob, literal_root, normalize, resolve};
+use path::{Aliases, absolute, normalize, resolve};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -131,6 +131,39 @@ pub fn validate_path(s: &str) -> Result<(), String> {
     }
 }
 
+// Extract the glob from the supplied expression before resolving its literal
+// directory. The project root itself may legally contain glob metacharacters.
+fn include_parts(entry: &str, root: &str, windows: bool) -> (String, Option<String>) {
+    let normalized = normalize(entry, windows);
+    let Some(first) = normalized.find(['*', '?', '[', '{']) else {
+        return (resolve(entry, root, windows), None);
+    };
+    let split = normalized[..first]
+        .rfind('/')
+        .map(|i| i + 1)
+        .unwrap_or_else(|| {
+            if windows && normalized.as_bytes().get(1) == Some(&b':') {
+                2
+            } else {
+                0
+            }
+        });
+    let base = if split == 0 {
+        "."
+    } else {
+        &normalized[..split]
+    };
+    let pattern = &normalized[split..];
+    (
+        resolve(base, root, windows),
+        Some(if windows {
+            pattern.to_ascii_lowercase()
+        } else {
+            pattern.to_owned()
+        }),
+    )
+}
+
 impl Matcher {
     pub fn compile(root: &str, snapshot: Snapshot) -> Result<Self, String> {
         Self::compile_for(root, snapshot, cfg!(windows))
@@ -153,9 +186,10 @@ impl Matcher {
         for entry in &definition.include {
             validate_path(entry)?;
             let literal = aliases.key(resolve(entry, &root, windows), windows);
-            let region = literal_root(&literal).to_owned();
-            let pattern = if has_glob(&literal) {
-                match Glob::new(&literal, &mut budget) {
+            let (region, suffix) = include_parts(entry, &root, windows);
+            let region = aliases.key(region, windows);
+            let pattern = if let Some(suffix) = suffix {
+                match Glob::new(&suffix, &mut budget) {
                     Ok(glob) => Some(glob),
                     // A legacy include can be a real literal name with unmatched
                     // brackets. It still has its ordinary path-prefix behavior.
@@ -216,7 +250,10 @@ impl Matcher {
         let mut admitted = false;
         for include in &self.includes {
             let literal = relative_bytes(abs, include.literal.as_bytes());
-            let by_glob = include.pattern.as_ref().is_some_and(|p| p.matches(abs));
+            let by_glob = include.pattern.as_ref().is_some_and(|p| {
+                relative_bytes(abs, include.region.as_bytes())
+                    .is_some_and(|suffix| suffix != b"." && p.matches(suffix))
+            });
             if literal.is_none() && !by_glob {
                 continue;
             }
@@ -342,21 +379,15 @@ impl Matcher {
             self.definition.include.iter().map(String::as_str).collect()
         };
         for entry in entries {
-            let path = resolve(entry, &self.root, self.windows);
-            // The legacy query bounds a user-supplied glob by its parent even
-            // when lexical normalization has removed the wildcard component.
-            let root = if has_glob(entry) && !has_glob(&path) {
-                match path.rfind('/') {
-                    Some(0) => "/",
-                    Some(2) if self.windows && path.as_bytes().get(1) == Some(&b':') => &path[..3],
-                    Some(end) => &path[..end],
-                    None => &self.root,
-                }
-            } else if has_glob(entry) {
-                literal_root(&path)
+            let (region, pattern) = include_parts(entry, &self.root, self.windows);
+            // Protocol v1 searches the parent if normalization cancels the
+            // original wildcard, e.g. */../src. The host supplies its own roots.
+            let region = if pattern.is_none() && path::has_glob(entry) {
+                resolve("..", &region, self.windows)
             } else {
-                &path
+                region
             };
+            let root = region.as_str();
             if std::fs::metadata(root).is_ok_and(|m| m.is_dir() || m.is_file()) {
                 if seen.insert(if self.windows {
                     root.to_ascii_lowercase()
@@ -387,6 +418,20 @@ mod tests {
                 exclude: excludes.iter().map(|s| s.to_string()).collect(),
             },
         }
+    }
+
+    #[test]
+    fn project_root_is_literal_for_relative_globs() {
+        let m = Matcher::compile_for("/repo[ab]", snapshot(&["src/**/*.c"], &[]), false).unwrap();
+        assert!(m.matches("/repo[ab]/src/a.c"));
+        assert!(!m.matches("/repoa/src/a.c"));
+        assert!(m.excluded_directory("/repo[ab]/docs"));
+        assert!(!m.excluded_directory("/repo[ab]/src"));
+    }
+
+    #[test]
+    fn volume_root_remains_literal_for_globs() {
+        assert_eq!(include_parts("d:/**/*.cpp", "c:/repo", true).0, "d:/");
     }
 
     #[test]

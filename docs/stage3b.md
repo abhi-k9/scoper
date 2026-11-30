@@ -6,14 +6,14 @@ Run `scoper api --protocol 1` with one JSON document on stdin. Read a snapshot w
 {"protocol":1,"id":"read1","project_root":".","op":"state.read","input":{}}
 ~~~
 
-The result includes the normalized root, state path, full state and an opaque version. A relative root resolves against the subprocess cwd. In Neovim capture the global cwd with `vim.fn.getcwd(-1,-1)`, apply the trusted project-root callback there, and pass the resulting root explicitly. The state backend is opt-in. The installed editor continues to use its existing store.
+The result includes the normalized root, state path, full state, an `exists` flag captured with the bytes, and an opaque version. A relative root resolves against the subprocess cwd. In Neovim capture the global cwd with `vim.fn.getcwd(-1,-1)`, apply the trusted project-root callback there, and pass the resulting root explicitly. The state backend is opt-in. The installed editor continues to use its existing store.
 
 | Operation | Input and behavior |
 |---|---|
 | project.info | Empty object. Returns the validated project document, root, effective state path and migration status. |
 | scope.create, scope.select, scope.delete | Object containing a name. Creation selects the new scope. Deleting the last scope fails. |
 | scope.enable, scope.disable, scope.toggle | Empty object. Toggle requires the top-level if_version from the previous read. |
-| state.replace | Supply the complete edited document as input.state and the original if_version. Use for batched include, exclude and build-choice edits. Preserve extension fields when building an overlay. |
+| state.replace | Supply the complete edited document as input.state and the original if_version. Use for batched include, exclude and build-choice edits. Editors can pass `input.editor_fields_only: true` to retain opaque document and scope extensions from the versioned source, including arbitrary-precision numbers. |
 | state.plan, state.migrate, state.rollback | Empty object. Plan returns the source, destination, current activation status, version and whether the destination is absent or identical. |
 
 A successful state mutation returns state, version and persisted. A stale precondition or occupied lock returns exit 3. Keep a failed edit and its original version in the editor. After a busy or transient I/O failure retry the same overlay with that version. After a conflict, read the current snapshot, reconcile both edits explicitly, then use its version. A lost subprocess response requires a fresh read before retry. Schema failures return exit 4 and corrupt state returns exit 5. A malformed v1 document requires explicit repair. Missing schema_version is accepted for an otherwise valid legacy state.

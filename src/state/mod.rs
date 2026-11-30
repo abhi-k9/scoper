@@ -115,7 +115,15 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
     let name = format!("{}.json", &hash(key.as_bytes())[..16]);
     let target = portable()?.join(&name);
     let legacy_dir = dir("SCOPER_LEGACY_DIR")?;
-    let legacy = legacy_dir.as_ref().map(|p| p.join(&name));
+    // Matcher identities expand Windows short names. The Neovim store hashes
+    // the normalized cwd spelling directly, including any 8.3 components.
+    let legacy_key = if cfg!(windows) {
+        root.to_ascii_lowercase()
+    } else {
+        root.clone()
+    };
+    let legacy_name = format!("{}.json", &hash(legacy_key.as_bytes())[..16]);
+    let legacy = legacy_dir.as_ref().map(|p| p.join(&legacy_name));
     if legacy.as_ref() == Some(&target) {
         return Err(invalid("portable and legacy directories must be distinct"));
     }
@@ -167,6 +175,11 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
     let mut source = None;
     if let Some(dir) = legacy_dir.as_ref() {
         source = read(&source_path, STATE_LIMIT)?;
+        if legacy_name != name && read(&dir.join(&name), STATE_LIMIT)?.is_some() {
+            return Err(conflict(
+                "expanded and short root spellings address different legacy stores; inspect both paths and reconcile before writing",
+            ));
+        }
         let historical = dir.join(format!("{}.json", &hash(root.as_bytes())[..16]));
         if historical != source_path
             && let Some(old) = read(&historical, STATE_LIMIT)?
@@ -366,9 +379,34 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
             #[serde(deny_unknown_fields)]
             struct Replace {
                 state: Value,
+                #[serde(default)]
+                editor_fields_only: bool,
             }
-            state = decode::<Replace>(input)?.state;
-            config::validate(&state)?;
+            let replacement = decode::<Replace>(input)?;
+            config::validate(&replacement.state)?;
+            if replacement.editor_fields_only {
+                // The editor's JSON decoder cannot round-trip arbitrary-precision
+                // extension numbers. Copy only the fields its UI actually edits.
+                let edited = replacement.state;
+                state["active"] = edited["active"].clone();
+                state["enabled"] = edited["enabled"].clone();
+                if let Some(db) = edited.get("database_path") {
+                    state["database_path"] = db.clone();
+                } else {
+                    state.as_object_mut().unwrap().remove("database_path");
+                }
+                let scopes = state["scopes"].as_object_mut().unwrap();
+                let next = edited["scopes"].as_object().unwrap();
+                scopes.retain(|name, _| next.contains_key(name));
+                for (name, scope) in next {
+                    let entry = scopes.entry(name.clone()).or_insert_with(|| json!({}));
+                    for field in ["include", "exclude"] {
+                        entry[field] = scope[field].clone();
+                    }
+                }
+            } else {
+                state = replacement.state;
+            }
         }
         "scope.create" | "scope.select" | "scope.delete" => {
             let Named { name } = decode(input)?;
@@ -412,7 +450,9 @@ pub fn execute(root: &str, op: &str, input: Value, expected: Option<&str>) -> Re
         }
         "state.read" => {
             decode::<Empty>(input)?;
-            return Ok(json!({"project_root":root,"path":file,"state":state,"version":token}));
+            return Ok(
+                json!({"project_root":root,"path":file,"exists":bytes.is_some(),"state":state,"version":token}),
+            );
         }
         _ => return Err(("unsupported_operation", "unknown state operation".into())),
     }

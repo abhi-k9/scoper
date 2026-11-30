@@ -82,7 +82,11 @@ impl Lock {
         let owner = format!("owner-{}-{}-{sequence}", &host[..16], std::process::id());
         std::fs::File::create_new(staging.path().join(&owner)).map_err(io)?;
         if let Err(e) = fs::rename(staging.path(), &path) {
-            return if path.exists() {
+            return if path.exists()
+                || matches!(
+                    e.kind(),
+                    ErrorKind::AlreadyExists | ErrorKind::DirectoryNotEmpty
+                ) {
                 Err((
                     "state_busy",
                     format!("inspect lock or retry: {}", path.display()),

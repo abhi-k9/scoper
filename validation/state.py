@@ -32,6 +32,7 @@ with TemporaryDirectory() as tmp:
     config.write_text(json.dumps({"version":1,"settings":{"default_excludes":["build"]},
                                   "scopes":{"src":{"include":["src"]}},"enabled":True}))
     initial = call("state.read")
+    assert initial["exists"] is False
     assert initial["state"]["active"] == "src" and not legacy.exists()
     assert call("scope.create", {"name":"dbg"})["state"]["scopes"]["dbg"]["exclude"] == ["build"]
     call("scope.delete", {"name":"dbg"})
@@ -54,6 +55,7 @@ with TemporaryDirectory() as tmp:
         call("scope.enable", expected=3)
         historical.unlink()
     baseline = call("state.read")
+    assert baseline["exists"] is True
     overlay = baseline["state"]
     overlay["extension"] = {"counter":10**25}
     overlay["database_path"] = "debug"
@@ -66,6 +68,9 @@ with TemporaryDirectory() as tmp:
     lock.rmdir()
     saved = call("state.replace", {"state":overlay}, baseline["version"])
     assert saved["state"] == overlay
+    lossy = dict(overlay, extension={"counter":0})
+    saved = call("state.replace", {"state":lossy, "editor_fields_only":True}, saved["version"])
+    assert saved["state"]["extension"]["counter"] == 10**25
     stamp = path.stat()
     path.write_bytes(path.read_bytes().replace(b"debug", b"other"))
     os.utime(path, ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
